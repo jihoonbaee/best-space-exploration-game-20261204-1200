@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farlight Cartographer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="space"></canvas>
+
+<div id="hud">
+  <div class="panel status" id="statusPanel">
+    <div class="brand">FARLIGHT<span>CARTOGRAPHER</span></div>
+    <div class="bar-row">
+      <label>FUEL</label>
+      <div class="bar fuel"><i id="fuelFill"></i></div>
+      <b id="fuelVal">120</b>
+    </div>
+    <div class="bar-row">
+      <label>HULL</label>
+      <div class="bar hull"><i id="hullFill"></i></div>
+      <b id="hullVal">100</b>
+    </div>
+    <div class="stats">
+      <span class="data">&#9670; <b id="dataVal">0</b> SURVEY DATA</span>
+      <span id="discVal">FINDS 0/12</span>
+      <span id="clockVal">WINDOW 18:00</span>
+    </div>
+    <div id="objective">Catalogue 12 discoveries, then reach the Core Beacon</div>
+    <div id="toast"></div>
+  </div>
+
+  <div class="panel minimap-panel">
+    <div class="panel-title">CLUSTER MAP <span>M</span></div>
+    <canvas id="minimap" width="220" height="150"></canvas>
+    <div class="map-legend"><i class="lg-ship"></i>SHIP <i class="lg-depot"></i>DEPOT <i class="lg-site"></i>SITE</div>
+  </div>
+
+  <div class="panel log" id="logPanel">
+    <div class="panel-title">SURVEY LOG <span id="logCount">0</span></div>
+    <ul id="logList"></ul>
+  </div>
+
+  <div id="hint">
+    <span><b>W</b> thrust</span><span><b>A/D</b> turn</span><span><b>S</b> brake</span>
+    <span><b>SPACE</b> scan</span><span><b>E</b> dock</span><span><b>TAB</b> map</span>
+    <span><b>C</b> codex</span><span><b>P</b> pause</span><span><b>H</b> help</span>
+  </div>
+
+  <div id="scanHud">
+    <div id="scanLabel">SCANNING</div>
+    <div class="scan-bar"><i id="scanFill"></i></div>
+    <div id="scanPct">0%</div>
+  </div>
+
+  <button id="muteBtn" title="Toggle audio">SOUND ON</button>
+</div>
+
+<div id="card">
+  <div class="card-kicker">NEW DISCOVERY</div>
+  <div class="card-title" id="cardTitle">—</div>
+  <div class="card-type" id="cardType">—</div>
+  <p class="card-finding" id="cardFinding">—</p>
+  <div class="card-row"><span>YIELD</span><b id="cardYield">—</b></div>
+  <div class="card-row bonus" id="cardBonusRow"><span>BONUS</span><b id="cardBonus">—</b></div>
+</div>
+
+<div id="title" class="overlay show">
+  <div class="title-inner">
+    <div class="title-kicker">SURVEY VESSEL KESTREL-9 &middot; UNCHARTED CLUSTER</div>
+    <h1>FARLIGHT<br><span>CARTOGRAPHER</span></h1>
+    <p class="title-sub">Eighteen minutes of beacon alignment. Forty star systems. One tank of fuel.<br>Chart what you can, then run for the Core Beacon.</p>
+    <button id="launchBtn">CLICK TO LAUNCH</button>
+    <div class="title-controls">
+      <span><b>W</b> thrust toward cursor</span><span><b>A/D</b> rotate</span><span><b>S</b> brake</span>
+      <span><b>SPACE</b> hold to scan</span><span><b>E</b> dock at depot</span><span><b>TAB</b> cluster map</span>
+    </div>
+    <div class="title-seed" id="seedLabel">SEED —</div>
+  </div>
+</div>
+
+<div id="help" class="overlay">
+  <div class="sheet">
+    <h2>FLIGHT MANUAL</h2>
+    <div class="help-grid">
+      <div><h3>FLYING</h3><p><b>W / &uarr;</b> burn toward the cursor. <b>S / &darr;</b> brake. <b>A/D</b> or <b>&larr;/&rarr;</b> rotate. Drifting costs no fuel.</p></div>
+      <div><h3>SCANNING</h3><p>Hold <b>SPACE</b> or the mouse button near a planet. The ring fills; a full scan logs a discovery, pays survey data and may reveal a hidden site or grant an upgrade.</p></div>
+      <div><h3>SURVIVAL</h3><p>Thrust burns fuel. Depots refuel free and sell repairs and refits for survey data. Asteroid fields and radiation belts damage the hull; radiation also slingshots you faster.</p></div>
+      <div><h3>THE RUN</h3><p>Catalogue <b>12 discoveries</b>, then dock at the <b>Core Beacon</b> on the far edge of the cluster before the alignment window closes.</p></div>
+    </div>
+    <p class="close-hint">Press <b>H</b> or <b>ESC</b> to close</p>
+  </div>
+</div>
+
+<div id="pause" class="overlay">
+  <div class="sheet narrow">
+    <h2>PAUSED</h2>
+    <p class="pause-stats" id="pauseStats"></p>
+    <div class="pause-actions">
+      <button id="resumeBtn">RESUME</button>
+      <button id="restartBtn">RESTART RUN</button>
+      <button id="pauseHelpBtn">FLIGHT MANUAL</button>
+    </div>
+    <p class="close-hint">Press <b>P</b> to resume</p>
+  </div>
+</div>
+
+<div id="depot" class="overlay">
+  <div class="sheet depot-sheet">
+    <div class="depot-head"><h2 id="depotName">DEPOT</h2><span>REFUELLED &middot; HULL SERVICE AVAILABLE</span></div>
+    <div class="depot-wallet">SURVEY DATA <b id="depotData">0</b> &nbsp;|&nbsp; FUEL <b id="depotFuel">0</b>/<b id="depotFuelMax">0</b> &nbsp;|&nbsp; HULL <b id="depotHull">0</b>/<b id="depotHullMax">0</b></div>
+    <div class="shop" id="shopList"></div>
+    <p class="close-hint">Press <b>1</b>&ndash;<b>6</b> to buy &middot; <b>ESC</b> to undock</p>
+  </div>
+</div>
+
+<div id="codex" class="overlay">
+  <div class="codex-sheet">
+    <div class="codex-head">
+      <div><h2>DISCOVERY CODEX</h2><p id="codexSub">—</p></div>
+      <div class="codex-score"><span>CATALOGUED</span><b id="codexCount">0 / 12</b></div>
+    </div>
+    <div class="codex-body">
+      <div class="codex-list" id="codexList"></div>
+      <aside class="codex-side">
+        <h3>SHIP REFITS</h3>
+        <div id="upgradeList"></div>
+        <h3>RUN NOTES</h3>
+        <ul class="run-notes" id="runNotes"></ul>
+      </aside>
+    </div>
+    <p class="close-hint">Press <b>C</b> or <b>ESC</b> to return to flight</p>
+  </div>
+</div>
+
+<div id="end" class="overlay">
+  <div class="sheet end-sheet">
+    <div class="end-kicker" id="endKicker">SURVEY COMPLETE</div>
+    <h2 id="endTitle">CLUSTER CHARTED</h2>
+    <p id="endReason">—</p>
+    <div class="end-stats" id="endStats"></div>
+    <button id="endRestart">LAUNCH A NEW SURVEY</button>
+    <div class="title-seed" id="endSeed">SEED —</div>
+  </div>
+</div>
+
+<div id="mapTitle" class="map-title">
+  <div><span>CLUSTER SURVEY MAP</span><b id="mapSub">—</b></div>
+  <div class="map-key"><i class="k-scan"></i>CATALOGUED <i class="k-raw"></i>UNSCANNED <i class="k-site"></i>SITE <i class="k-beacon"></i>BEACON</div>
+  <div class="map-close">TAB / ESC TO CLOSE</div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
