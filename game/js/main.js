@@ -240,6 +240,8 @@ function checkWormhole() {
       ship.x = partner.x;
       ship.y = partner.y;
       ship.trail.length = 0;
+      partner.hidden = false;
+      partner.revealed = true;
       state._warpCooldown = state.now + 2;
       audio.warp();
       shakeCamera(renderer, 0.8);
@@ -262,7 +264,7 @@ function findNearbyDepot() {
 
 function resolveDiscovery(result) {
   const target = result.target;
-  if (result.kind === 'planet' || result.kind === 'wreck' || result.kind === 'signal') {
+  if (result.kind === 'planet' || result.kind === 'wreck' || result.kind === 'signal' || result.kind === 'relay') {
     const entry = {
       id: target.id,
       name: result.name,
@@ -291,6 +293,9 @@ function resolveDiscovery(result) {
     if (result.current) {
       addNote('Vela current mapped → Relay K revealed.');
       state._currentRevealedAt = state.elapsed;
+    }
+    if (result.kind === 'relay' && result.revealed) {
+      addNote('Relay K surveyed → ' + result.revealed.name + ' shortcut opened.');
     }
     addNote('Catalogued ' + result.name + ' (+' + result.yield + ' data).');
 

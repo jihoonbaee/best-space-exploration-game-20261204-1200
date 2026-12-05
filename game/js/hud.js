@@ -30,6 +30,8 @@ export function createHud() {
     help: $('help'), mapTitle: $('mapTitle'), mapSub: $('mapSub'),
     title: $('title'), seedLabel: $('seedLabel'), hint: $('hint'),
     muteBtn: $('muteBtn'),
+    routeBanner: $('routeBanner'), routeKicker: $('routeKicker'),
+    routeMain: $('routeMain'), routeSub: $('routeSub'),
   };
 
   let toastTimer = 0;
@@ -78,6 +80,41 @@ export function createHud() {
     }
 
     els.muteBtn.textContent = state.muted ? 'SOUND OFF' : 'SOUND ON';
+    updateRouteBanner(state);
+  }
+
+  // The route banner makes the scan's consequence legible during flight: the same event that
+  // reveals the Vela current also puts the depot-vs-ruin decision, its fuel costs and the next
+  // target on screen, then updates when the current is ridden and the ruin is surveyed.
+  function updateRouteBanner(state) {
+    const cur = state.cluster.current;
+    const relay = state.cluster.relayK;
+    if (!cur || !cur.revealed || !relay) {
+      els.routeBanner.classList.remove('show', 'taken');
+      return;
+    }
+    const fuel = Math.round(state.ship.fuel);
+    const maxFuel = Math.round(state.ship.maxFuel);
+    els.routeBanner.classList.add('show');
+    if (!relay.arrived) {
+      els.routeBanner.classList.remove('taken');
+      els.routeKicker.textContent = 'ROUTE OPEN — TWO WAYS OUT OF KESTREL ANCHORAGE';
+      els.routeMain.innerHTML = '<span class="cyan">VELA CURRENT MAPPED</span>' +
+        '<span class="split">→</span><span class="amber">RELAY K REVEALED</span>';
+      els.routeSub.innerHTML = '<span class="amber">DEPOT K-12 · ~12 FUEL</span>  ·  ' +
+        '<span class="cyan">VELA CURRENT · FREE → RELAY K</span>  ·  FUEL <b>' + fuel + '/' + maxFuel + '</b>';
+    } else if (!relay.scanned) {
+      els.routeBanner.classList.add('taken');
+      els.routeKicker.textContent = 'RELAY K REACHED — CURRENT WAS FREE';
+      els.routeMain.innerHTML = 'SCAN THE RUIN TO OPEN A SHORTCUT';
+      els.routeSub.innerHTML = 'The current carried you past <b>DEPOT K-12</b> · fuel spent 0';
+    } else {
+      els.routeBanner.classList.add('taken');
+      els.routeKicker.textContent = 'SHORTCUT OPENED — RELAY K SURVEYED';
+      els.routeMain.innerHTML = '<span class="cyan">KESTREL GATE</span>' +
+        '<span class="split">→</span><span class="amber">CORE APPROACH</span>';
+      els.routeSub.innerHTML = 'A wormhole lane toward the Core Beacon is now on the chart';
+    }
   }
 
   function setLog(log) {
@@ -232,7 +269,7 @@ export function createHud() {
   }
 
   return {
-    els, update, setLog, showCard, hideCard, toast,
+    els, update, setLog, showCard, hideCard, toast, updateRouteBanner,
     showCodex, showDepot, refreshDepot, showPause, showEnd, showMap, hideMap,
   };
 }

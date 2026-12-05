@@ -1249,12 +1249,255 @@ export function drawMinimap(canvas, state) {
   }
 }
 
+/**
+ * Route-decision map: while the Vela current decision is open, the map opens on the start
+ * sector instead of the whole cluster, so the depot branch and the free current branch read
+ * large and bright. The ordinary cluster map returns once the current has been ridden.
+ */
+function drawRouteDecisionMap(renderer, state) {
+  const { ctx } = renderer;
+  const W = renderer.width;
+  const H = renderer.height;
+  const { cluster, ship } = state;
+  const cur = cluster.current;
+  const relay = cluster.relayK;
+  const depot = cluster.depots[0];
+  const prompt = cluster.planets.find((p) => p.mapsCurrent);
+  const gate = cluster.kestrelGate;
+
+  const bg = ctx.createRadialGradient(W * 0.48, H * 0.52, 80, W * 0.48, H * 0.52, W * 0.72);
+  bg.addColorStop(0, 'rgba(14,38,70,0.97)');
+  bg.addColorStop(1, 'rgba(3,7,15,0.99)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const points = [
+    { x: 1450, y: 5350 }, { x: cur.ax, y: cur.ay }, { x: cur.bx, y: cur.by },
+    { x: depot.x, y: depot.y }, { x: relay.x, y: relay.y }, { x: ship.x, y: ship.y },
+    prompt ? { x: prompt.x, y: prompt.y } : null,
+    gate ? { x: gate.x, y: gate.y } : null,
+  ].filter(Boolean);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const q of points) {
+    minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
+    minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
+  }
+  const worldW = Math.max(1800, maxX - minX + 430);
+  const worldH = Math.max(900, maxY - minY + 360);
+  const padX = 64, padTop = 150, padBot = 78;
+  const s = Math.min((W - padX * 2) / worldW, (H - padTop - padBot) / worldH);
+  const ox = (W - worldW * s) / 2 - minX * s + 215 * s;
+  const oy = padTop + ((H - padTop - padBot) - worldH * s) / 2 - minY * s + 180 * s;
+  const tx = (x) => ox + x * s;
+  const ty = (y) => oy + y * s;
+
+  // grid
+  ctx.strokeStyle = 'rgba(95,230,255,0.18)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 9; i++) {
+    const gx = tx(minX - 215 + ((worldW) / 9) * i);
+    ctx.beginPath(); ctx.moveTo(gx, padTop); ctx.lineTo(gx, H - padBot); ctx.stroke();
+  }
+  for (let i = 1; i < 7; i++) {
+    const gy = ty(minY - 180 + ((worldH) / 7) * i);
+    ctx.beginPath(); ctx.moveTo(padX, gy); ctx.lineTo(W - padX, gy); ctx.stroke();
+  }
+
+  // title
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#eafaff';
+  ctx.font = '700 30px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('TWO ROUTES OUT OF KESTREL ANCHORAGE', W / 2, 108);
+  ctx.font = '11px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = 'rgba(157,192,214,0.9)';
+  ctx.fillText('DEPOT BRANCH REFUELS · VELA CURRENT IS FREE BUT CARRIES YOU PAST THE DEPOT', W / 2, 130);
+
+  // prompt planet
+  if (prompt) {
+    drawPlanetBody(ctx, tx(prompt.x), ty(prompt.y), Math.max(24, prompt.radius * s * 1.25), prompt.type, prompt.seed, renderer.time);
+    ctx.fillStyle = 'rgba(200,228,242,0.82)';
+    ctx.font = '10px "SF Mono", Consolas, monospace';
+    ctx.fillText('KESTREL ANCHORAGE I', tx(prompt.x), ty(prompt.y) + prompt.radius * s * 1.25 + 18);
+  }
+
+  // route lines from the ship
+  const shX = tx(ship.x), shY = ty(ship.y);
+  if (depot) {
+    ctx.save();
+    ctx.setLineDash([12, 9]);
+    ctx.strokeStyle = 'rgba(255,194,102,0.78)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(depot.x), ty(depot.y)); ctx.stroke();
+    ctx.restore();
+  }
+  if (cur) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(150,242,255,0.9)';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(cur.ax), ty(cur.ay)); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Vela current corridor, thick and animated
+  if (cur) {
+    const ax = tx(cur.ax), ay = ty(cur.ay), bx = tx(cur.bx), by = ty(cur.by);
+    const ang = Math.atan2(by - ay, bx - ax);
+    const nx = Math.cos(ang + Math.PI / 2), ny = Math.sin(ang + Math.PI / 2);
+    const width = Math.max(34, cur.width * s * 2.2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const grad = ctx.createLinearGradient(ax, ay, bx, by);
+    grad.addColorStop(0, 'rgba(90,220,255,0.5)');
+    grad.addColorStop(0.55, 'rgba(120,200,255,0.36)');
+    grad.addColorStop(1, 'rgba(180,150,255,0.5)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.setLineDash([18, 12]);
+    ctx.lineDashOffset = -(renderer.time * 110) % 30;
+    ctx.strokeStyle = 'rgba(220,252,255,0.86)';
+    ctx.lineWidth = 4;
+    for (const off of [-0.36, 0, 0.36]) {
+      ctx.beginPath();
+      ctx.moveTo(ax + nx * width * off, ay + ny * width * off);
+      ctx.lineTo(bx + nx * width * off, by + ny * width * off);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // arrowhead at Relay K
+    ctx.fillStyle = '#bff7ff';
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - Math.cos(ang - 0.42) * 26, by - Math.sin(ang - 0.42) * 26);
+    ctx.lineTo(bx - Math.cos(ang + 0.42) * 26, by - Math.sin(ang + 0.42) * 26);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // depot marker
+  if (depot) {
+    const dx2 = tx(depot.x), dy2 = ty(depot.y);
+    const pulse = 0.6 + 0.4 * Math.sin(renderer.time * 2.4);
+    ctx.fillStyle = 'rgba(255,194,102,0.18)';
+    ctx.beginPath(); ctx.arc(dx2, dy2, 34 + pulse * 8, 0, TAU); ctx.fill();
+    ctx.save();
+    ctx.translate(dx2, dy2); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#ffc266';
+    ctx.fillRect(-11, -11, 22, 22);
+    ctx.strokeStyle = '#fff0cf'; ctx.lineWidth = 2; ctx.strokeRect(-11, -11, 22, 22);
+    ctx.restore();
+    ctx.fillStyle = '#ffe4ad';
+    ctx.font = '700 17px "SF Mono", Consolas, monospace';
+    ctx.fillText(depot.name, dx2, dy2 + 40);
+    ctx.fillStyle = 'rgba(255,214,148,0.92)';
+    ctx.font = '13px "SF Mono", Consolas, monospace';
+    ctx.fillText('~12 FUEL · REFUEL', dx2, dy2 + 58);
+  }
+
+  // Relay K marker
+  if (relay) {
+    const rx = tx(relay.x), ry = ty(relay.y);
+    const pulse = 0.6 + 0.4 * Math.sin(renderer.time * 3.1);
+    const g = ctx.createRadialGradient(rx, ry - 18, 0, rx, ry - 18, 52);
+    g.addColorStop(0, `rgba(255,227,154,${0.75 * pulse})`);
+    g.addColorStop(1, 'rgba(196,139,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(rx, ry - 18, 52, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#ffe39a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(rx - 10, ry + 24); ctx.lineTo(rx - 3, ry - 26); ctx.lineTo(rx + 8, ry - 38); ctx.lineTo(rx + 13, ry - 8); ctx.lineTo(rx + 8, ry + 24);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe39a';
+    ctx.font = '700 19px "SF Mono", Consolas, monospace';
+    ctx.fillText('RELAY K', rx, ry + 50);
+    ctx.fillStyle = 'rgba(255,227,154,0.9)';
+    ctx.font = '13px "SF Mono", Consolas, monospace';
+    ctx.fillText('RUIN · CURRENT ARRIVAL', rx, ry + 68);
+  }
+
+  // gate if the relay has already been surveyed
+  if (gate && !gate.hidden) {
+    const gx = tx(gate.x), gy = ty(gate.y);
+    for (let i = 0; i < 4; i++) {
+      ctx.strokeStyle = `rgba(200,140,255,${0.7 - i * 0.13})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 12 + i * 7, renderer.time * (0.6 + i * 0.2), renderer.time * (0.6 + i * 0.2) + Math.PI * 1.4);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(220,180,255,0.95)';
+    ctx.font = '12px "SF Mono", Consolas, monospace';
+    ctx.fillText('KESTREL GATE', gx, gy + 44);
+  }
+
+  // labels for the two branches, on dark plates so they stay legible when the sheet shrinks
+  const plate = (text, x, y, font, color) => {
+    ctx.font = font;
+    const w = ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(3,9,18,0.82)';
+    ctx.fillRect(x - w / 2 - 9, y - 15, w + 18, 24);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y + 2);
+  };
+  if (depot) {
+    plate('DEPOT K-12 · ~12 FUEL', (shX + tx(depot.x)) / 2, (shY + ty(depot.y)) / 2 - 16,
+      '700 15px "SF Mono", Consolas, monospace', '#ffd694');
+  }
+  const midCurX = (tx(cur.ax) + tx(cur.bx)) / 2;
+  const midCurY = (ty(cur.ay) + ty(cur.by)) / 2;
+  plate('VELA CURRENT · FREE → RELAY K', midCurX, midCurY + 46,
+    '700 15px "SF Mono", Consolas, monospace', '#9ff3ff');
+
+  // ship chevron
+  const pulse = 0.5 + 0.5 * Math.sin(renderer.time * 3);
+  const shg = ctx.createRadialGradient(shX, shY, 0, shX, shY, 48);
+  shg.addColorStop(0, 'rgba(95,230,255,0.55)');
+  shg.addColorStop(1, 'rgba(95,230,255,0)');
+  ctx.fillStyle = shg;
+  ctx.beginPath(); ctx.arc(shX, shY, 48, 0, TAU); ctx.fill();
+  ctx.save();
+  ctx.translate(shX, shY);
+  ctx.rotate(ship.angle);
+  ctx.scale(1.8, 1.8);
+  ctx.fillStyle = '#eafaff';
+  ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -6); ctx.lineTo(-3, 0); ctx.lineTo(-7, 6); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5fe6ff'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(95,230,255,0.9)';
+  ctx.font = '10px "SF Mono", Consolas, monospace';
+  ctx.fillText('KESTREL-9', shX, shY - 34);
+
+  // fuel plate, bottom-left
+  const fuel = Math.round(ship.fuel), maxFuel = Math.round(ship.maxFuel);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(9,20,36,0.9)';
+  ctx.fillRect(padX, H - 62, 250, 40);
+  ctx.strokeStyle = 'rgba(110,236,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padX, H - 62, 250, 40);
+  ctx.fillStyle = 'rgba(157,192,214,0.9)';
+  ctx.font = '11px "SF Mono", Consolas, monospace';
+  ctx.fillText('FUEL REMAINING', padX + 12, H - 46);
+  ctx.fillStyle = '#ffcf7a';
+  ctx.font = '700 18px "SF Mono", Consolas, monospace';
+  ctx.fillText(fuel + ' / ' + maxFuel, padX + 12, H - 27);
+  ctx.fillStyle = 'rgba(157,192,214,0.75)';
+  ctx.font = '10px "SF Mono", Consolas, monospace';
+  ctx.fillText('TAB / ESC TO CLOSE', W - padX - 128, H - 36);
+}
+
 /** Full-screen cluster map. Drawn onto the main canvas when the map overlay is open. */
 export function drawClusterMap(renderer, state, view) {
   const { ctx } = renderer;
   const W = renderer.width;
   const H = renderer.height;
   const { cluster, ship } = state;
+
+  if (cluster.current && cluster.current.revealed && cluster.relayK && !cluster.relayK.arrived) {
+    drawRouteDecisionMap(renderer, state);
+    return;
+  }
 
   ctx.save();
   const mg = ctx.createRadialGradient(W * 0.5, H * 0.5, 60, W * 0.5, H * 0.5, W * 0.7);

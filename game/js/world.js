@@ -519,6 +519,35 @@ function addStartingSector(cluster) {
   cluster.scanTargets.push(relay);
   cluster.relayK = relay;
 
+  // Kestrel Gate: a hidden wormhole lane opened only by surveying Relay K. The entrance sits
+  // beside the ruin; the exit drops out near the Core Beacon, so the ruin's scan pays a shortcut.
+  const gate = {
+    id: 'kestrel-gate',
+    kind: 'wormhole',
+    name: 'KESTREL GATE',
+    x: RELAY_K_POS.x + 260,
+    y: RELAY_K_POS.y - 210,
+    radius: 34,
+    hidden: true,
+    revealed: false,
+    partner: 'core-approach',
+  };
+  const approach = {
+    id: 'core-approach',
+    kind: 'wormhole',
+    name: 'CORE APPROACH',
+    x: 12480,
+    y: 4880,
+    radius: 34,
+    hidden: true,
+    revealed: false,
+    partner: 'kestrel-gate',
+  };
+  cluster.sites.push(gate, approach);
+  cluster.wormholes.push(gate, approach);
+  cluster.kestrelGate = gate;
+  cluster.coreApproach = approach;
+
   const dx = VELA.bx - VELA.ax;
   const dy = VELA.by - VELA.ay;
   const len = Math.hypot(dx, dy) || 1;
@@ -538,10 +567,10 @@ function addStartingSector(cluster) {
   cluster.currents.push(cluster.current);
 
   // Keep random sites clear of the fixed opening so the decision reads cleanly.
-  const fixed = [START_DEPOT_POS, RELAY_K_POS, { x: VELA.ax, y: VELA.ay }];
+  const fixed = [START_DEPOT_POS, RELAY_K_POS, { x: VELA.ax, y: VELA.ay }, { x: gate.x, y: gate.y }];
   const clear = (x, y) => fixed.some((f) => Math.hypot(f.x - x, f.y - y) < 300);
   for (const s of cluster.sites) {
-    if (s === relay || s === depot) continue;
+    if (s === relay || s === depot || s === gate || s === approach) continue;
     if (s.kind === 'relay') continue;
     if (!clear(s.x, s.y)) continue;
     // Deterministic push outward, away from the corridor centre.

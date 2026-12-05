@@ -115,6 +115,16 @@ export function completeScan(target, ship, cluster) {
     }
   }
 
+  // Surveying the Relay K ruin opens the Kestrel Gate: a real shortcut target, not just data.
+  if (target.kind === 'relay') {
+    const gate = revealShortcutFromRelayScan(cluster);
+    if (gate) {
+      bonusKind = 'reveal';
+      bonusText = 'RELAY K SURVEYED → ' + gate.name + ' REVEALED';
+      revealed = gate;
+    }
+  }
+
   let current = null;
   let relay = null;
   if (target.mapsCurrent && cluster.current && !cluster.current.revealed) {
@@ -158,6 +168,19 @@ export function revealCurrentFromScan(cluster) {
   }
   cluster.revealedCount++;
   return c;
+}
+
+/**
+ * Relay K's survey reward: open the hidden Kestrel Gate wormhole lane. The gate's entrance sits
+ * beside the ruin and its far mouth lands near the Core Beacon, so the scan changes the route.
+ */
+export function revealShortcutFromRelayScan(cluster) {
+  const gate = cluster.kestrelGate;
+  if (!gate || !gate.hidden) return null;
+  gate.hidden = false;
+  gate.revealed = true;
+  cluster.revealedCount++;
+  return gate;
 }
 
 /** Human label for a scan target's kind. */
