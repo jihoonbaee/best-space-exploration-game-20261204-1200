@@ -314,3 +314,23 @@ html, body {
 
 body.cinematic #hud { opacity: 0; }
 body.map-open #hud { opacity: 0.96; }
+
+/* ---------- route decision banner ---------- */
+#routeBanner {
+  position: absolute; left: 50%; bottom: 56px; transform: translate(-50%, 10px);
+  width: min(620px, 48vw); padding: 9px 18px 10px; text-align: center;
+  background: linear-gradient(165deg, rgba(12,32,54,0.95), rgba(5,13,25,0.96));
+  border: 1px solid rgba(110,236,255,0.5); border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 44px rgba(0,0,0,0.62), 0 0 34px rgba(95,230,255,0.16);
+  opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s;
+}
+#routeBanner.show { opacity: 1; transform: translate(-50%, 0); }
+#routeBanner.taken { border-color: rgba(255,207,122,0.65); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 44px rgba(0,0,0,0.62), 0 0 34px rgba(255,207,122,0.18); }
+.route-kicker { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.3em; color: var(--teal); margin-bottom: 3px; }
+#routeBanner.taken .route-kicker { color: var(--amber); }
+.route-main { font-size: 18px; font-weight: 700; letter-spacing: 0.03em; color: #eafaff; line-height: 1.15; }
+.route-main .amber { color: var(--amber); }
+.route-main .cyan { color: var(--cyan); }
+.route-main .split { color: rgba(157,192,214,0.55); padding: 0 8px; font-weight: 400; }
+.route-sub { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.09em; color: #9dc0d6; margin-top: 4px; }
+.route-sub b { color: var(--amber); }
