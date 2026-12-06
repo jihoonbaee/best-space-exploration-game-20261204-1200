@@ -135,6 +135,7 @@ export function generateCluster(seedString) {
     hazards: [],
     wormholes: [],
     currents: [],
+    routeReveal: 0,
     revealedCount: 0,
     bounds: { x: 0, y: 0, w: WORLD.width, h: WORLD.height },
   };
@@ -481,6 +482,15 @@ export const VELA = {
   bx: 3380, by: 5620,   // far end, alongside Relay K
   width: 150,
 };
+// The risky twin of the Vela current: a hotter, lower corridor that scorches the hull while its
+// ion scoop tops up the tank. Both mouths open on the same scan, so the branch is the player's.
+export const EMBER = {
+  ax: 2040, ay: 5520,
+  bx: 3330, by: 5650,
+  width: 105,
+  hullDrain: 8.5,       // hull/s at full spine strength
+  fuelScoop: 7.5,       // fuel/s at full spine strength (capped by the tank)
+};
 
 function addStartingSector(cluster) {
   // Prompt world: the ringed planet due east of spawn is always the current's chart key.
@@ -490,6 +500,13 @@ function addStartingSector(cluster) {
     prompt.name = 'Kestrel Anchorage I';
     prompt.finding = 'Ionised wake curls off the ring plane: a one-way gravity current, charted.';
   }
+  // Pull the other starting-system worlds north, clear of the prompt: they used to overlap it,
+  // which let a nearer body steal the branch-revealing scan and muddied the opening frame.
+  const extras = cluster.planets.filter((p) => p.systemId === 'sys0' && p !== prompt);
+  extras.forEach((p, i) => {
+    p.x = START.x - 120 + i * 130;
+    p.y = START.y - 360 - i * 120;
+  });
 
   // Nearest depot, one short branch north of the current corridor.
   const depot = cluster.depots[0];
@@ -566,8 +583,34 @@ function addStartingSector(cluster) {
   };
   cluster.currents.push(cluster.current);
 
+  const edx = EMBER.bx - EMBER.ax;
+  const edy = EMBER.by - EMBER.ay;
+  const elen = Math.hypot(edx, edy) || 1;
+  cluster.emberCurrent = {
+    id: 'ember',
+    kind: 'current',
+    name: 'EMBER CURRENT',
+    ax: EMBER.ax, ay: EMBER.ay,
+    bx: EMBER.bx, by: EMBER.by,
+    width: EMBER.width,
+    dirX: edx / elen,
+    dirY: edy / elen,
+    length: elen,
+    revealed: false,
+    mouthLit: 0,
+    risky: true,
+    hullDrain: EMBER.hullDrain,
+    fuelScoop: EMBER.fuelScoop,
+  };
+  cluster.currents.push(cluster.emberCurrent);
+
   // Keep random sites clear of the fixed opening so the decision reads cleanly.
-  const fixed = [START_DEPOT_POS, RELAY_K_POS, { x: VELA.ax, y: VELA.ay }, { x: gate.x, y: gate.y }];
+  const fixed = [
+    START_DEPOT_POS, RELAY_K_POS,
+    { x: VELA.ax, y: VELA.ay }, { x: EMBER.ax, y: EMBER.ay },
+    { x: (EMBER.ax + EMBER.bx) / 2, y: (EMBER.ay + EMBER.by) / 2 },
+    { x: gate.x, y: gate.y },
+  ];
   const clear = (x, y) => fixed.some((f) => Math.hypot(f.x - x, f.y - y) < 300);
   for (const s of cluster.sites) {
     if (s === relay || s === depot || s === gate || s === approach) continue;
@@ -579,20 +622,33 @@ function addStartingSector(cluster) {
   }
 }
 
-/** Whether a point rides the current corridor, and how strongly (0 at the edge, 1 on the spine). */
-export function currentAt(cluster, x, y) {
-  const c = cluster.current;
-  if (!c || !c.revealed) return null;
-  const dx = c.bx - c.ax;
-  const dy = c.by - c.ay;
-  const len2 = dx * dx + dy * dy || 1;
-  let t = ((x - c.ax) * dx + (y - c.ay) * dy) / len2;
-  t = Math.max(0, Math.min(1, t));
-  const px = c.ax + dx * t;
-  const py = c.ay + dy * t;
-  const d = Math.hypot(x - px, y - py);
-  if (d > c.width) return null;
-  return { t, d, strength: 1 - d / c.width };
+/** Whether a point rides a revealed current corridor, and how strongly (0 edge, 1 spine).
+ *  Returns the strongest branch hit; the caller reads `hit.current` to apply its trade. */
+export function currentAt(cluster, x, y, preferred) {
+  const list = cluster.currents && cluster.currents.length
+    ? cluster.currents
+    : (cluster.current ? [cluster.current] : []);
+  let best = null;
+  let preferredHit = null;
+  for (const c of list) {
+    if (!c.revealed) continue;
+    const dx = c.bx - c.ax;
+    const dy = c.by - c.ay;
+    const len2 = dx * dx + dy * dy || 1;
+    let t = ((x - c.ax) * dx + (y - c.ay) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = c.ax + dx * t;
+    const py = c.ay + dy * t;
+    const d = Math.hypot(x - px, y - py);
+    if (d > c.width) continue;
+    const strength = 1 - d / c.width;
+    const hit = { t, d, strength, current: c };
+    if (!best || strength > best.strength) best = hit;
+    // Keep the branch the ship is already riding: the corridors overlap near Relay K, and
+    // flipping to the stronger twin would erase the player's trade from the arrival log.
+    if (preferred && c.id === preferred) preferredHit = hit;
+  }
+  return preferredHit || best;
 }
 
 /** The nearest scan target within scanner range, or null. */

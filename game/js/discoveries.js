@@ -161,6 +161,14 @@ export function revealCurrentFromScan(cluster) {
   if (!c) return null;
   c.revealed = true;
   c.mouthLit = 1;
+  // The same scan uncovers the risky twin corridor: the player now owns the branch choice.
+  const ember = cluster.emberCurrent;
+  if (ember) {
+    ember.revealed = true;
+    ember.mouthLit = 1;
+  }
+  // Reset the reveal tween so the route lines draw themselves out from the scanned world.
+  cluster.routeReveal = 0.001;
   const relay = cluster.relayK;
   if (relay) {
     relay.hidden = false;

@@ -90,24 +90,49 @@ export function createHud() {
     const cur = state.cluster.current;
     const relay = state.cluster.relayK;
     if (!cur || !cur.revealed || !relay) {
-      els.routeBanner.classList.remove('show', 'taken');
+      els.routeBanner.classList.remove('show', 'taken', 'ember');
       return;
     }
     const fuel = Math.round(state.ship.fuel);
     const maxFuel = Math.round(state.ship.maxFuel);
+    const hull = Math.round(state.ship.hull);
+    const maxHull = Math.round(state.ship.maxHull);
+    const ride = state.emberRide || { hullLost: 0, fuelGained: 0 };
+    const onEmber = state.branchChoice === 'ember';
     els.routeBanner.classList.add('show');
+    els.routeBanner.classList.toggle('ember', onEmber);
+
     if (!relay.arrived) {
       els.routeBanner.classList.remove('taken');
-      els.routeKicker.textContent = 'ROUTE OPEN — TWO WAYS OUT OF KESTREL ANCHORAGE';
-      els.routeMain.innerHTML = '<span class="cyan">VELA CURRENT MAPPED</span>' +
-        '<span class="split">→</span><span class="amber">RELAY K REVEALED</span>';
-      els.routeSub.innerHTML = '<span class="amber">DEPOT K-12 · ~12 FUEL</span>  ·  ' +
-        '<span class="cyan">VELA CURRENT · FREE → RELAY K</span>  ·  FUEL <b>' + fuel + '/' + maxFuel + '</b>';
+      if (onEmber) {
+        els.routeKicker.textContent = 'EMBER CURRENT — TRADING HULL FOR FUEL';
+        els.routeMain.innerHTML = '<span class="rose">HULL -' + Math.round(ride.hullLost) + '</span>' +
+          '<span class="split">↔</span><span class="amber">FUEL +' + Math.round(ride.fuelGained) + '</span>';
+        els.routeSub.innerHTML = 'RELAY K AHEAD · FUEL <b>' + fuel + '/' + maxFuel + '</b> · HULL <b>' + hull + '/' + maxHull + '</b>';
+      } else if (state.branchChoice === 'vela') {
+        els.routeKicker.textContent = 'VELA CURRENT — FREE RIDE';
+        els.routeMain.innerHTML = '<span class="cyan">NO FUEL BURNED</span>' +
+          '<span class="split">→</span><span class="amber">RELAY K</span>';
+        els.routeSub.innerHTML = 'The safe branch leaves the tank alone · FUEL <b>' + fuel + '/' + maxFuel + '</b>';
+      } else {
+        els.routeKicker.textContent = 'ROUTE OPEN — CHOOSE A CURRENT';
+        els.routeMain.innerHTML = '<span class="cyan">VELA · FREE</span>' +
+          '<span class="split">or</span><span class="rose">EMBER · HULL → FUEL</span>';
+        els.routeSub.innerHTML = '<span class="cyan">SAFE → RELAY K</span>  ·  ' +
+          '<span class="rose">HULL -20 → FUEL +18</span>  ·  FUEL <b>' + fuel + '/' + maxFuel + '</b> · HULL <b>' + hull + '/' + maxHull + '</b>';
+      }
     } else if (!relay.scanned) {
       els.routeBanner.classList.add('taken');
-      els.routeKicker.textContent = 'RELAY K REACHED — CURRENT WAS FREE';
-      els.routeMain.innerHTML = 'SCAN THE RUIN TO OPEN A SHORTCUT';
-      els.routeSub.innerHTML = 'The current carried you past <b>DEPOT K-12</b> · fuel spent 0';
+      if (onEmber) {
+        els.routeKicker.textContent = 'RELAY K REACHED VIA EMBER';
+        els.routeMain.innerHTML = '<span class="rose">HULL -' + Math.round(ride.hullLost) + '</span>' +
+          '<span class="split">↔</span><span class="amber">FUEL +' + Math.round(ride.fuelGained) + '</span>';
+        els.routeSub.innerHTML = 'The toll was real · FUEL <b>' + fuel + '/' + maxFuel + '</b> · HULL <b>' + hull + '/' + maxHull + '</b> · SCAN THE RUIN';
+      } else {
+        els.routeKicker.textContent = 'RELAY K REACHED — CURRENT WAS FREE';
+        els.routeMain.innerHTML = 'SCAN THE RUIN TO OPEN A SHORTCUT';
+        els.routeSub.innerHTML = 'The Vela current carried you past <b>DEPOT K-12</b> · fuel spent 0';
+      }
     } else {
       els.routeBanner.classList.add('taken');
       els.routeKicker.textContent = 'SHORTCUT OPENED — RELAY K SURVEYED';
@@ -123,7 +148,7 @@ export function createHud() {
       els.logList.innerHTML = '<li class="empty">No finds yet. Hold SPACE near a planet.</li>';
       return;
     }
-    const recent = log.slice(-4).reverse();
+    const recent = log.slice(-3).reverse();
     els.logList.innerHTML = recent.map((e) => (
       '<li><span class="lt">' + escapeHtml(e.typeLabel || '') + ' · +' + e.yield + ' DATA</span>' +
       '<span class="ln">' + escapeHtml(e.name) + '</span></li>'

@@ -4,7 +4,7 @@
 import { generateCluster, WORLD, findScanTarget, currentAt, START } from './world.js';
 import {
   createShip, applyThrust, damageShip, resetShipAt, applyUpgrade, UPGRADE_LABELS, repairShip,
-  applyCurrentImpulse,
+  refuelShip, applyCurrentImpulse,
 } from './ship.js';
 import {
   createScanState, updateScan, buildCodex, DISCOVERY_TARGET,
@@ -44,6 +44,9 @@ const state = {
   muted: false,
   now: 0,
   dataTotal: 0,
+  // branch choice + the measured trade of a risky ride
+  branchChoice: null,
+  emberRide: null,
   // debug staging flags
   staged: false,
   debugThrust: false,
@@ -120,6 +123,7 @@ function step(dt) {
   if (completed) resolveDiscovery(completed);
 
   // gravity current: a free impulse while the ship rides a revealed corridor
+  updateRouteReveal(dt);
   applyCurrent(dt);
 
   // hazards
@@ -161,29 +165,86 @@ function step(dt) {
   hud.update(state);
 }
 
+function updateRouteReveal(dt) {
+  const c = state.cluster.current;
+  if (!c || !c.revealed) return;
+  if (state.cluster.routeReveal < 1) {
+    state.cluster.routeReveal = Math.min(1, state.cluster.routeReveal + dt / 0.8);
+  }
+}
+
 function applyCurrent(dt) {
   const ship = state.ship;
-  const hit = currentAt(state.cluster, ship.x, ship.y);
+  // Hysteresis: stay on the branch already being ridden where the twin corridors overlap.
+  const hit = currentAt(state.cluster, ship.x, ship.y, state.ridingBranch);
   state.ridingCurrent = !!hit;
-  if (!hit) {
+  state.ridingBranch = hit && hit.current ? hit.current.id : null;
+  if (hit) {
+    const cur = hit.current;
+    const strength = 0.35 + hit.strength * 0.65;
+
+    if (cur.id === 'ember') {
+      // The risky branch: the hot corridor burns hull while its ion scoop refills the tank.
+      if (state.branchChoice !== 'ember') {
+        state.branchChoice = 'ember';
+        state.emberRide = { startHull: ship.hull, startFuel: ship.fuel, hullLost: 0, fuelGained: 0 };
+        addNote('Chose the Ember current — trading hull for fuel.');
+        hud.toast('EMBER CURRENT — HULL SCORCHED · FUEL SCOOPED');
+      }
+      // The toll is banked on the way to the ruin; after arrival the current releases the ship.
+      if (!state.cluster.relayK.arrived) {
+        const hullBefore = ship.hull;
+        const fuelBefore = ship.fuel;
+        damageShip(ship, cur.hullDrain * strength * dt, state.now);
+        refuelShip(ship, cur.fuelScoop * strength * dt);
+        const ride = state.emberRide;
+        ride.hullLost += Math.max(0, hullBefore - ship.hull);
+        ride.fuelGained += Math.max(0, ship.fuel - fuelBefore);
+        if (state.now - (state._currentToastAt || 0) > 3) {
+          state._currentToastAt = state.now;
+          hud.toast('EMBER CURRENT — HULL -' + Math.round(ride.hullLost) + ' · FUEL +' + Math.round(ride.fuelGained));
+        }
+      }
+    } else {
+      if (state.branchChoice !== 'vela') {
+        state.branchChoice = 'vela';
+        addNote('Chose the Vela current — a free ride toward Relay K.');
+      }
+      if (state.now - (state._currentToastAt || 0) > 3) {
+        state._currentToastAt = state.now;
+        hud.toast('RIDING THE VELA CURRENT — free impulse toward Relay K');
+      }
+    }
+
+    // Free impulse along the one-way spine; stronger on the centre line. No fuel is burned.
+    applyCurrentImpulse(ship, cur.dirX, cur.dirY, 520, dt * strength);
+    // The flow hugs the ship: a lateral nudge back toward the spine keeps an off-angle entry
+    // riding the chosen branch instead of skidding out into the twin corridor.
+    const sx = cur.ax + (cur.bx - cur.ax) * hit.t;
+    const sy = cur.ay + (cur.by - cur.ay) * hit.t;
+    ship.vx += (sx - ship.x) * 1.15 * dt;
+    ship.vy += (sy - ship.y) * 1.15 * dt;
+  } else {
     state._currentToastAt = 0;
-    return;
   }
-  // Free impulse along the one-way spine; stronger on the centre line. No fuel is burned.
-  applyCurrentImpulse(ship, state.cluster.current.dirX, state.cluster.current.dirY, 520, dt * (0.35 + hit.strength * 0.65));
-  if (state.now - (state._currentToastAt || 0) > 3) {
-    state._currentToastAt = state.now;
-    hud.toast('RIDING THE VELA CURRENT — free impulse toward Relay K');
-    addNote('Rode the Vela current out toward Relay K.');
-  }
-  // Arrival: reaching Relay K's mouth closes the cover's loop.
+
+  // Arrival is checked every step, not only while inside a corridor: the consequence must fire
+  // even if momentum carries the ship across the last few pixels of open space to the ruin.
   const relay = state.cluster.relayK;
   if (relay && !relay.arrived && Math.hypot(relay.x - ship.x, relay.y - ship.y) < relay.radius + 46) {
     relay.arrived = true;
     relay.hidden = false;
     relay.revealed = true;
-    hud.toast('RELAY K REACHED — the current carried you past the depot');
-    addNote('Arrived at Relay K, carried by the Vela current.');
+    if (state.emberRide && state.branchChoice === 'ember') {
+      const toll = state.emberRide;
+      const h = Math.round(toll.hullLost);
+      const f = Math.round(toll.fuelGained);
+      hud.toast('RELAY K REACHED — EMBER TOLL: HULL -' + h + ' · FUEL +' + f);
+      addNote('Ember current: hull -' + h + ', fuel +' + f + ' → Relay K.');
+    } else {
+      hud.toast('RELAY K REACHED — the current carried you past the depot');
+      addNote('Arrived at Relay K, carried by the Vela current.');
+    }
   }
 }
 
@@ -460,6 +521,9 @@ function restartRun(seed) {
   state._outOfFuelWarned = false;
   state._currentRevealedAt = 0;
   state.ridingCurrent = false;
+  state.ridingBranch = null;
+  state.branchChoice = null;
+  state.emberRide = null;
   visited.clear();
   renderer.particles.length = 0;
   renderer.bursts.length = 0;

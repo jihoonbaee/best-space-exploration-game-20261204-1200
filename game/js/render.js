@@ -384,12 +384,19 @@ function drawSites(renderer, state) {
   }
 }
 
-/** The Vela current: a lit ribbon of flow lines from mouth to far mouth once charted. */
+/** Charted currents: the safe Vela ribbon and its risky Ember twin. */
 function drawCurrent(renderer, state) {
-  const c = state.cluster.current;
-  if (!c || !c.revealed) return;
+  const list = state.cluster.currents || (state.cluster.current ? [state.cluster.current] : []);
+  for (const c of list) {
+    if (c.revealed) drawCurrentBranch(renderer, c);
+  }
+  drawRouteReveal(renderer, state);
+}
+
+function drawCurrentBranch(renderer, c) {
   const { ctx } = renderer;
   const t = renderer.time;
+  const risky = !!c.risky;
   const a = worldToScreen(renderer, c.ax, c.ay);
   const b = worldToScreen(renderer, c.bx, c.by);
   if (Math.max(a.x, b.x) < -200 || Math.min(a.x, b.x) > renderer.width + 200) return;
@@ -397,14 +404,22 @@ function drawCurrent(renderer, state) {
   const ang = Math.atan2(c.by - c.ay, c.bx - c.ax);
   const nx = Math.cos(ang + Math.PI / 2);
   const ny = Math.sin(ang + Math.PI / 2);
+  const edge = risky ? '255,140,110' : '160,240,255';
+  const spine = risky ? '255,205,170' : '180,245,255';
 
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   // soft corridor wash
   const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-  grad.addColorStop(0, 'rgba(90,220,255,0.16)');
-  grad.addColorStop(0.5, 'rgba(120,180,255,0.08)');
-  grad.addColorStop(1, 'rgba(150,140,255,0.14)');
+  if (risky) {
+    grad.addColorStop(0, 'rgba(255,140,90,0.2)');
+    grad.addColorStop(0.5, 'rgba(255,110,80,0.11)');
+    grad.addColorStop(1, 'rgba(255,180,120,0.16)');
+  } else {
+    grad.addColorStop(0, 'rgba(90,220,255,0.16)');
+    grad.addColorStop(0.5, 'rgba(120,180,255,0.08)');
+    grad.addColorStop(1, 'rgba(150,140,255,0.14)');
+  }
   ctx.strokeStyle = grad;
   ctx.lineWidth = c.width * 1.5;
   ctx.lineCap = 'round';
@@ -414,9 +429,9 @@ function drawCurrent(renderer, state) {
   ctx.stroke();
 
   // flowing dashes along the spine
-  ctx.setLineDash([26, 20]);
-  ctx.lineDashOffset = -(t * 90) % 46;
-  ctx.strokeStyle = 'rgba(180,245,255,0.55)';
+  ctx.setLineDash([risky ? 14 : 26, 20]);
+  ctx.lineDashOffset = -(t * (risky ? 140 : 90)) % 46;
+  ctx.strokeStyle = `rgba(${spine},0.62)`;
   ctx.lineWidth = 2.2;
   for (const off of [-0.55, 0, 0.55]) {
     ctx.beginPath();
@@ -429,23 +444,78 @@ function drawCurrent(renderer, state) {
   // mouth: a bright ringed aperture that pulses as it "ignites"
   const lit = Math.max(c.mouthLit, 0.5 + 0.5 * Math.sin(t * 2.4));
   for (let i = 0; i < 2; i++) {
-    ctx.strokeStyle = `rgba(160,240,255,${0.35 + 0.35 * lit - i * 0.15})`;
+    ctx.strokeStyle = `rgba(${edge},${0.35 + 0.35 * lit - i * 0.15})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(a.x, a.y, 16 + i * 10 + lit * 4, 0, TAU);
     ctx.stroke();
   }
   const mg = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 46);
-  mg.addColorStop(0, `rgba(190,250,255,${0.55 * lit})`);
-  mg.addColorStop(1, 'rgba(90,180,255,0)');
+  mg.addColorStop(0, risky ? `rgba(255,190,150,${0.6 * lit})` : `rgba(190,250,255,${0.55 * lit})`);
+  mg.addColorStop(1, risky ? 'rgba(255,110,80,0)' : 'rgba(90,180,255,0)');
   ctx.fillStyle = mg;
   ctx.beginPath();
   ctx.arc(a.x, a.y, 46, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(200,245,255,0.9)';
-  ctx.font = '9px "SF Mono", Consolas, monospace';
+
+  // branch plate: name + the trade, on a dark plate so it survives thumbnail scale
+  const label = risky ? 'EMBER · HULL → FUEL' : 'VELA · SAFE → RELAY K';
+  ctx.font = '700 14px "SF Mono", Consolas, monospace';
+  const w = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(3,9,18,0.82)';
+  ctx.fillRect(a.x - w / 2 - 8, a.y - 49, w + 16, 22);
+  ctx.fillStyle = risky ? '#ffb08a' : '#bff4ff';
   ctx.textAlign = 'center';
-  ctx.fillText('VELA CURRENT', a.x, a.y - 30);
+  ctx.fillText(label, a.x, a.y - 34);
+  if (risky) {
+    ctx.font = '11px "SF Mono", Consolas, monospace';
+    ctx.fillStyle = 'rgba(255,190,160,0.9)';
+    ctx.fillText('HOT CORRIDOR · PAYS FUEL', a.x, a.y + 28);
+  }
+  ctx.restore();
+}
+
+/**
+ * The scan tween: a dashed route line draws itself from the scanned world out to each newly
+ * charted mouth. One scan event, two visible branches, so the choice reads as a consequence.
+ */
+function drawRouteReveal(renderer, state) {
+  const cluster = state.cluster;
+  const prompt = cluster.planets && cluster.planets.find((p) => p.mapsCurrent);
+  const reveal = Math.max(0, Math.min(1, cluster.routeReveal || 0));
+  if (!prompt || reveal <= 0) return;
+  const { ctx } = renderer;
+  const o = worldToScreen(renderer, prompt.x, prompt.y);
+  const list = cluster.currents || [];
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (const c of list) {
+    if (!c.revealed) continue;
+    const m = worldToScreen(renderer, c.ax, c.ay);
+    if (Math.max(o.x, m.x) < -100 || Math.min(o.x, m.x) > renderer.width + 100) continue;
+    const ex = o.x + (m.x - o.x) * reveal;
+    const ey = o.y + (m.y - o.y) * reveal;
+    const color = c.risky ? 'rgba(255,170,130,0.92)' : 'rgba(150,245,255,0.9)';
+    ctx.setLineDash([9, 7]);
+    ctx.lineDashOffset = -(renderer.time * 60) % 16;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = c.risky ? 3 : 2.4;
+    ctx.beginPath();
+    ctx.moveTo(o.x, o.y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (reveal > 0.72) {
+      const ang = Math.atan2(m.y - o.y, m.x - o.x);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - Math.cos(ang - 0.45) * 12, ey - Math.sin(ang - 0.45) * 12);
+      ctx.lineTo(ex - Math.cos(ang + 0.45) * 12, ey - Math.sin(ang + 0.45) * 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -1260,6 +1330,7 @@ function drawRouteDecisionMap(renderer, state) {
   const H = renderer.height;
   const { cluster, ship } = state;
   const cur = cluster.current;
+  const ember = cluster.emberCurrent;
   const relay = cluster.relayK;
   const depot = cluster.depots[0];
   const prompt = cluster.planets.find((p) => p.mapsCurrent);
@@ -1273,6 +1344,7 @@ function drawRouteDecisionMap(renderer, state) {
 
   const points = [
     { x: 1450, y: 5350 }, { x: cur.ax, y: cur.ay }, { x: cur.bx, y: cur.by },
+    ember ? { x: ember.ax, y: ember.ay } : null, ember ? { x: ember.bx, y: ember.by } : null,
     { x: depot.x, y: depot.y }, { x: relay.x, y: relay.y }, { x: ship.x, y: ship.y },
     prompt ? { x: prompt.x, y: prompt.y } : null,
     gate ? { x: gate.x, y: gate.y } : null,
@@ -1307,10 +1379,10 @@ function drawRouteDecisionMap(renderer, state) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#eafaff';
   ctx.font = '700 30px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
-  ctx.fillText('TWO ROUTES OUT OF KESTREL ANCHORAGE', W / 2, 108);
+  ctx.fillText('THREE WAYS OUT OF KESTREL ANCHORAGE', W / 2, 108);
   ctx.font = '11px "SF Mono", Consolas, monospace';
   ctx.fillStyle = 'rgba(157,192,214,0.9)';
-  ctx.fillText('DEPOT BRANCH REFUELS · VELA CURRENT IS FREE BUT CARRIES YOU PAST THE DEPOT', W / 2, 130);
+  ctx.fillText('DEPOT REFUELS · VELA IS FREE · EMBER TRADES HULL FOR FUEL', W / 2, 130);
 
   // prompt planet
   if (prompt) {
@@ -1335,6 +1407,14 @@ function drawRouteDecisionMap(renderer, state) {
     ctx.strokeStyle = 'rgba(150,242,255,0.9)';
     ctx.lineWidth = 7;
     ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(cur.ax), ty(cur.ay)); ctx.stroke();
+    ctx.restore();
+  }
+  if (ember) {
+    ctx.save();
+    ctx.setLineDash([9, 7]);
+    ctx.strokeStyle = 'rgba(255,150,110,0.9)';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(ember.ax), ty(ember.ay)); ctx.stroke();
     ctx.restore();
   }
 
@@ -1371,6 +1451,41 @@ function drawRouteDecisionMap(renderer, state) {
     ctx.moveTo(bx, by);
     ctx.lineTo(bx - Math.cos(ang - 0.42) * 26, by - Math.sin(ang - 0.42) * 26);
     ctx.lineTo(bx - Math.cos(ang + 0.42) * 26, by - Math.sin(ang + 0.42) * 26);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Ember current corridor: the risky twin, warm and faster-flowing on the map.
+  if (ember) {
+    const ax = tx(ember.ax), ay = ty(ember.ay), bx = tx(ember.bx), by = ty(ember.by);
+    const ang = Math.atan2(by - ay, bx - ax);
+    const nx = Math.cos(ang + Math.PI / 2), ny = Math.sin(ang + Math.PI / 2);
+    const width = Math.max(28, ember.width * s * 2.2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const grad = ctx.createLinearGradient(ax, ay, bx, by);
+    grad.addColorStop(0, 'rgba(255,140,90,0.58)');
+    grad.addColorStop(0.55, 'rgba(255,110,80,0.4)');
+    grad.addColorStop(1, 'rgba(255,190,130,0.56)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.setLineDash([12, 10]);
+    ctx.lineDashOffset = -(renderer.time * 150) % 22;
+    ctx.strokeStyle = 'rgba(255,225,190,0.9)';
+    ctx.lineWidth = 3;
+    for (const off of [-0.36, 0, 0.36]) {
+      ctx.beginPath();
+      ctx.moveTo(ax + nx * width * off, ay + ny * width * off);
+      ctx.lineTo(bx + nx * width * off, by + ny * width * off);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#ffc9a6';
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - Math.cos(ang - 0.42) * 22, by - Math.sin(ang - 0.42) * 22);
+    ctx.lineTo(bx - Math.cos(ang + 0.42) * 22, by - Math.sin(ang + 0.42) * 22);
     ctx.closePath(); ctx.fill();
   }
 
@@ -1446,8 +1561,14 @@ function drawRouteDecisionMap(renderer, state) {
   }
   const midCurX = (tx(cur.ax) + tx(cur.bx)) / 2;
   const midCurY = (ty(cur.ay) + ty(cur.by)) / 2;
-  plate('VELA CURRENT · FREE → RELAY K', midCurX, midCurY + 46,
+  plate('VELA CURRENT · FREE → RELAY K', midCurX, midCurY - 20,
     '700 15px "SF Mono", Consolas, monospace', '#9ff3ff');
+  if (ember) {
+    const midEmberX = (tx(ember.ax) + tx(ember.bx)) / 2;
+    const midEmberY = (ty(ember.ay) + ty(ember.by)) / 2;
+    plate('EMBER CURRENT · HULL -20 → FUEL +18', midEmberX, midEmberY + 62,
+      '700 15px "SF Mono", Consolas, monospace', '#ffb08a');
+  }
 
   // ship chevron
   const pulse = 0.5 + 0.5 * Math.sin(renderer.time * 3);
@@ -1468,20 +1589,27 @@ function drawRouteDecisionMap(renderer, state) {
   ctx.font = '10px "SF Mono", Consolas, monospace';
   ctx.fillText('KESTREL-9', shX, shY - 34);
 
-  // fuel plate, bottom-left
+  // fuel + hull plate, bottom-left: the branch's two currencies side by side
   const fuel = Math.round(ship.fuel), maxFuel = Math.round(ship.maxFuel);
+  const hull = Math.round(ship.hull), maxHull = Math.round(ship.maxHull);
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(9,20,36,0.9)';
-  ctx.fillRect(padX, H - 62, 250, 40);
+  ctx.fillRect(padX, H - 78, 330, 56);
   ctx.strokeStyle = 'rgba(110,236,255,0.35)';
   ctx.lineWidth = 1;
-  ctx.strokeRect(padX, H - 62, 250, 40);
+  ctx.strokeRect(padX, H - 78, 330, 56);
   ctx.fillStyle = 'rgba(157,192,214,0.9)';
-  ctx.font = '11px "SF Mono", Consolas, monospace';
-  ctx.fillText('FUEL REMAINING', padX + 12, H - 46);
+  ctx.font = '10px "SF Mono", Consolas, monospace';
+  ctx.fillText('FUEL', padX + 12, H - 60);
+  ctx.fillText('HULL', padX + 172, H - 60);
   ctx.fillStyle = '#ffcf7a';
   ctx.font = '700 18px "SF Mono", Consolas, monospace';
-  ctx.fillText(fuel + ' / ' + maxFuel, padX + 12, H - 27);
+  ctx.fillText(fuel + ' / ' + maxFuel, padX + 12, H - 40);
+  ctx.fillStyle = '#ff9a8a';
+  ctx.fillText(hull + ' / ' + maxHull, padX + 172, H - 40);
+  ctx.fillStyle = 'rgba(255,176,138,0.9)';
+  ctx.font = '10px "SF Mono", Consolas, monospace';
+  ctx.fillText('EMBER TRADE: HULL -20 ↔ FUEL +18', padX + 12, H - 27);
   ctx.fillStyle = 'rgba(157,192,214,0.75)';
   ctx.font = '10px "SF Mono", Consolas, monospace';
   ctx.fillText('TAB / ESC TO CLOSE', W - padX - 128, H - 36);
