@@ -108,13 +108,13 @@ html, body {
 .lg-site { background: #c48bff; }
 
 /* ---------- log ---------- */
-.log { top: 214px; right: 18px; width: 236px; padding: 9px 10px 10px; }
+.log { top: 214px; right: 18px; width: 246px; padding: 9px 10px 10px; }
 #logList { list-style: none; display: flex; flex-direction: column; gap: 5px; }
 #logList li {
-  font-size: 10.5px; line-height: 1.28; border-left: 2px solid var(--teal);
+  font-size: 12px; line-height: 1.3; border-left: 2px solid var(--teal);
   padding: 3px 0 3px 7px; color: #dff0f8;
 }
-#logList li .lt { display: block; font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; color: var(--dim); }
+#logList li .lt { display: block; font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; color: var(--dim); }
 #logList li .ln { color: var(--cyan); font-weight: 600; }
 #logList li.empty { border-left-color: rgba(127,162,184,0.3); color: var(--dim); font-style: italic; }
 
@@ -326,11 +326,14 @@ body.map-open #hud { opacity: 0.96; }
 }
 #routeBanner.show { opacity: 1; transform: translate(-50%, 0); }
 #routeBanner.taken { border-color: rgba(255,207,122,0.65); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 44px rgba(0,0,0,0.62), 0 0 34px rgba(255,207,122,0.18); }
-.route-kicker { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.3em; color: var(--teal); margin-bottom: 3px; }
+#routeBanner.ember { border-color: rgba(255,138,151,0.62); box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 14px 44px rgba(0,0,0,0.62), 0 0 34px rgba(255,138,151,0.2); }
+.route-kicker { font-family: var(--mono); font-size: 10px; letter-spacing: 0.3em; color: var(--teal); margin-bottom: 3px; }
 #routeBanner.taken .route-kicker { color: var(--amber); }
-.route-main { font-size: 18px; font-weight: 700; letter-spacing: 0.03em; color: #eafaff; line-height: 1.15; }
+#routeBanner.ember .route-kicker { color: var(--rose); }
+.route-main { font-size: 20px; font-weight: 700; letter-spacing: 0.03em; color: #eafaff; line-height: 1.15; }
 .route-main .amber { color: var(--amber); }
 .route-main .cyan { color: var(--cyan); }
+.route-main .rose { color: var(--rose); }
 .route-main .split { color: rgba(157,192,214,0.55); padding: 0 8px; font-weight: 400; }
-.route-sub { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.09em; color: #9dc0d6; margin-top: 4px; }
+.route-sub { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.09em; color: #9dc0d6; margin-top: 4px; }
 .route-sub b { color: var(--amber); }
