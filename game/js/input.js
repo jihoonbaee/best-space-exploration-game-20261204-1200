@@ -1,11 +1,7 @@
-// Input: keyboard and mouse, polled each frame and exposed as a small state object.
-// Mouse position is in screen space; the game converts it to world aim.
-
 export function createInput(canvas) {
   const keys = new Set();
   const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, down: false, rightDown: false };
   const pressedListeners = [];
-
   const onKeyDown = (e) => {
     const code = e.code;
     if (isGameKey(code)) e.preventDefault();
@@ -35,7 +31,6 @@ export function createInput(canvas) {
     mouse.rightDown = false;
   };
   const onContext = (e) => e.preventDefault();
-
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mousemove', onMouseMove);
@@ -43,13 +38,11 @@ export function createInput(canvas) {
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('blur', onBlur);
   canvas.addEventListener('contextmenu', onContext);
-
   return {
     mouse,
     isDown: (code) => keys.has(code),
     anyDown: (...codes) => codes.some((c) => keys.has(c)),
     onPressed(fn) { pressedListeners.push(fn); },
-    /** Consume per-frame flight intent. */
     flight() {
       const left = keys.has('KeyA') || keys.has('ArrowLeft');
       const right = keys.has('KeyD') || keys.has('ArrowRight');
@@ -73,7 +66,6 @@ export function createInput(canvas) {
     },
   };
 }
-
 function isGameKey(code) {
   return code === 'Space' || code.startsWith('Arrow') || code === 'Tab';
 }
