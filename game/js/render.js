@@ -1,9 +1,4 @@
-// Canvas renderer: parallax starfield, nebula washes, planets by type, rings, sites,
-// hazard fields, the survey ship silhouette, thrust particles, drift trails and scan pulses.
-// Everything is drawn from code; there are no image assets.
-
 const TAU = Math.PI * 2;
-
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   const renderer = {
@@ -15,7 +10,6 @@ export function createRenderer(canvas) {
     bursts: [],
     time: 0,
   };
-
   renderer.resize = () => {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = window.innerWidth;
@@ -30,10 +24,8 @@ export function createRenderer(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderer.stars = buildStarfield(w, h);
   };
-
   return renderer;
 }
-
 function buildStarfield(w, h) {
   const depths = [];
   const layerCount = 6;
@@ -55,7 +47,6 @@ function buildStarfield(w, h) {
   }
   return depths;
 }
-
 export function updateCamera(renderer, ship, dt, speed) {
   const cam = renderer.cam;
   cam.shake = Math.max(0, cam.shake - dt * 2.6);
@@ -72,11 +63,9 @@ export function updateCamera(renderer, ship, dt, speed) {
   if (cam.biasX === undefined) cam.biasX = 0;
   if (cam.biasY === undefined) cam.biasY = 0;
 }
-
 export function shakeCamera(renderer, amount) {
   renderer.cam.shake = Math.min(1.4, renderer.cam.shake + amount);
 }
-
 function worldToScreen(renderer, x, y) {
   const cam = renderer.cam;
   return {
@@ -84,15 +73,13 @@ function worldToScreen(renderer, x, y) {
     y: y - cam.y + renderer.height / 2 + cam.shakeY + (cam.biasY || 0),
   };
 }
-
 export { worldToScreen };
-
 export function spawnThrustParticle(renderer, ship, dt) {
   const back = ship.angle + Math.PI;
   const spread = (Math.random() - 0.5) * 0.6;
   const speed = 200 + Math.random() * 250;
-  const ox = Math.cos(back) * 118;
-  const oy = Math.sin(back) * 118;
+  const ox = Math.cos(back) * 58;
+  const oy = Math.sin(back) * 58;
   renderer.particles.push({
     x: ship.x + ox, y: ship.y + oy,
     vx: ship.vx * 0.22 + Math.cos(back + spread) * speed,
@@ -103,14 +90,12 @@ export function spawnThrustParticle(renderer, ship, dt) {
     hot: Math.random() < 0.72,
   });
 }
-
 export function spawnScanPulse(renderer, target) {
   renderer.bursts.push({
     x: target.x, y: target.y, r: target.radius, life: 1, decay: 1.3, kind: 'ring',
     color: '#5fe6ff',
   });
 }
-
 export function spawnDiscoveryBurst(renderer, target) {
   renderer.bursts.push({
     x: target.x, y: target.y, r: target.radius, life: 1, decay: 0.9, kind: 'burst',
@@ -125,7 +110,6 @@ export function spawnDiscoveryBurst(renderer, target) {
     });
   }
 }
-
 function updateParticles(renderer, dt) {
   const ps = renderer.particles;
   for (let i = ps.length - 1; i >= 0; i--) {
@@ -143,35 +127,34 @@ function updateParticles(renderer, dt) {
     if (bs[i].life <= 0) bs.splice(i, 1);
   }
 }
-
-// ---------------- main draw ----------------
-
 export function drawScene(renderer, state) {
   const { ctx } = renderer;
   const dt = state.dt;
   renderer.time += dt;
   updateParticles(renderer, dt);
-
+  if (state.mode === 'surface') {
+    drawSurfaceScene(renderer, state);
+    return;
+  }
   drawBackground(renderer, state);
   drawNebulae(renderer, state);
   drawStarfield(renderer, state);
   drawBackgroundPlanets(renderer, state);
-
   ctx.save();
   drawHazards(renderer, state);
   drawCurrent(renderer, state);
+  drawRouteArrows(renderer, state);
   drawSites(renderer, state);
   drawBeacon(renderer, state);
+  if (state.mission && state.mission.core) drawAtlasPulse(renderer, state);
   drawPlanets(renderer, state);
   drawBursts(renderer, state);
   drawParticles(renderer, state);
   drawShip(renderer, state);
   drawScanRing(renderer, state);
   ctx.restore();
-
   drawVignette(renderer, state);
 }
-
 function drawBackground(renderer, state) {
   const { ctx } = renderer;
   const g = ctx.createRadialGradient(
@@ -184,7 +167,6 @@ function drawBackground(renderer, state) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, renderer.width, renderer.height);
 }
-
 function drawNebulae(renderer, state) {
   const { ctx } = renderer;
   const cam = renderer.cam;
@@ -196,8 +178,6 @@ function drawNebulae(renderer, state) {
     const sy = neb.y - cam.y * par + renderer.height / 2;
     const radius = neb.r;
     if (sx < -radius * 1.4 || sx > renderer.width + radius * 1.4 || sy < -radius * 1.4 || sy > renderer.height + radius * 1.4) continue;
-
-    // broad, very soft outer wash
     const outer = ctx.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius * 1.25);
     outer.addColorStop(0, hexA(neb.color, neb.alpha * 0.9));
     outer.addColorStop(0.5, hexA(neb.color, neb.alpha * 0.38));
@@ -206,8 +186,6 @@ function drawNebulae(renderer, state) {
     ctx.beginPath();
     ctx.arc(sx, sy, radius * 1.25, 0, TAU);
     ctx.fill();
-
-    // brighter inner lobe
     const inner = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius * 0.6);
     inner.addColorStop(0, hexA(neb.color, Math.min(1, neb.alpha * 1.6)));
     inner.addColorStop(1, hexA(neb.inner, 0));
@@ -215,8 +193,6 @@ function drawNebulae(renderer, state) {
     ctx.beginPath();
     ctx.arc(sx, sy, radius * 0.6, 0, TAU);
     ctx.fill();
-
-    // offset companion lobe so the wash reads as cloud, not a disc
     const ox = sx + Math.cos(neb.phase) * radius * 0.42;
     const oy = sy + Math.sin(neb.phase) * radius * 0.42;
     const lobe = ctx.createRadialGradient(ox, oy, 0, ox, oy, radius * 0.7);
@@ -227,8 +203,6 @@ function drawNebulae(renderer, state) {
     ctx.arc(ox, oy, radius * 0.7, 0, TAU);
     ctx.fill();
   }
-
-  // screen-anchored soft washes keep the centre of frame alive regardless of position
   const washes = state.cluster.sky && state.cluster.sky.nebulaWashes;
   if (washes) {
     const W = renderer.width;
@@ -250,7 +224,6 @@ function drawNebulae(renderer, state) {
   }
   ctx.restore();
 }
-
 function drawStarfield(renderer, state) {
   const { ctx } = renderer;
   const cam = renderer.cam;
@@ -274,7 +247,6 @@ function drawStarfield(renderer, state) {
   ctx.restore();
   ctx.globalAlpha = 1;
 }
-
 function drawBackgroundPlanets(renderer, state) {
   const { ctx } = renderer;
   const cam = renderer.cam;
@@ -294,81 +266,61 @@ function drawBackgroundPlanets(renderer, state) {
   }
   ctx.restore();
 }
-
 function drawHazards(renderer, state) {
   const { ctx } = renderer;
   for (const h of state.cluster.hazards) {
     const p = worldToScreen(renderer, h.x, h.y);
     const r = h.radius;
     if (p.x < -r || p.x > renderer.width + r || p.y < -r || p.y > renderer.height + r) continue;
-    if (h.kind === 'asteroid') {
-      drawAsteroidField(renderer, h, p);
-    } else if (h.kind === 'radiation' && h.revealed) {
-      drawRadiationZone(renderer, h, p);
-    }
+    if (h.kind === 'ionshoal' && h.revealed) drawIonShoal(renderer, h, p);
   }
 }
-
-function drawAsteroidField(renderer, h, p) {
+function drawIonShoal(renderer, h, p) {
   const { ctx } = renderer;
   const t = renderer.time;
   ctx.save();
-  const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, h.radius);
-  g.addColorStop(0, 'rgba(120,110,95,0.10)');
-  g.addColorStop(1, 'rgba(80,70,60,0)');
+  ctx.globalCompositeOperation = 'screen';
+  const g = ctx.createRadialGradient(p.x, p.y, h.radius * 0.1, p.x, p.y, h.radius);
+  g.addColorStop(0, 'rgba(255,140,90,0.20)');
+  g.addColorStop(0.55, 'rgba(255,90,70,0.14)');
+  g.addColorStop(1, 'rgba(180,30,40,0)');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(p.x, p.y, h.radius, 0, TAU);
   ctx.fill();
-  for (const rock of h.rocks) {
-    const rx = p.x + rock.x;
-    const ry = p.y + rock.y;
-    const spin = t * 0.3 + rock.spin;
-    ctx.save();
-    ctx.translate(rx, ry);
-    ctx.rotate(spin);
-    ctx.fillStyle = '#6b6155';
-    ctx.strokeStyle = 'rgba(20,16,12,0.6)';
-    ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) {
+    const wob = Math.sin(t * 1.7 + i * 2.1) * h.radius * 0.05;
+    ctx.strokeStyle = `rgba(255,120,90,${0.34 - i * 0.09})`;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    const sides = 6;
-    for (let i = 0; i < sides; i++) {
-      const a = (i / sides) * TAU;
-      const rr = rock.r * (0.7 + 0.3 * Math.sin(i * 2.3 + rock.spin));
-      const x = Math.cos(a) * rr;
-      const y = Math.sin(a) * rr;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(p.x, p.y, h.radius * (0.68 + i * 0.16) + wob, 0, TAU);
     ctx.stroke();
-    ctx.restore();
   }
+  for (let i = 0; i < 6; i++) {
+    const a0 = t * 0.5 + i * 1.07;
+    const a1 = a0 + 0.7 + Math.sin(t + i) * 0.2;
+    const r0 = h.radius * (0.25 + ((i * 0.13) % 0.6));
+    const r1 = h.radius * (0.5 + ((i * 0.21) % 0.45));
+    ctx.strokeStyle = `rgba(255,190,140,${0.4 + 0.3 * Math.sin(t * 5 + i)})`;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(p.x + Math.cos(a0) * r0, p.y + Math.sin(a0) * r0);
+    const mx = p.x + Math.cos((a0 + a1) / 2) * (r0 + r1) * 0.55;
+    const my = p.y + Math.sin((a0 + a1) / 2) * (r0 + r1) * 0.55;
+    ctx.lineTo(mx + Math.sin(t * 8 + i) * 9, my + Math.cos(t * 7 + i) * 9);
+    ctx.lineTo(p.x + Math.cos(a1) * r1, p.y + Math.sin(a1) * r1);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(255,170,130,0.95)';
+  ctx.font = 'bold 12px "SF Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ION SHOALS', p.x, p.y - h.radius - 10);
+  ctx.fillStyle = 'rgba(255,140,120,0.9)';
+  ctx.font = '9px "SF Mono", Consolas, monospace';
+  ctx.fillText('HULL HAZARD', p.x, p.y - h.radius + 3);
   ctx.restore();
 }
-
-function drawRadiationZone(renderer, h, p) {
-  const { ctx } = renderer;
-  const t = renderer.time;
-  ctx.save();
-  const g = ctx.createRadialGradient(p.x, p.y, h.radius * 0.2, p.x, p.y, h.radius);
-  g.addColorStop(0, 'rgba(120,255,120,0.04)');
-  g.addColorStop(0.7, 'rgba(90,255,140,0.10)');
-  g.addColorStop(1, 'rgba(40,180,90,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, h.radius, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(110,255,160,0.35)';
-  ctx.setLineDash([6, 10]);
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, h.radius * 0.92, t * 0.2, t * 0.2 + TAU);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-}
-
 function drawSites(renderer, state) {
   const { ctx } = renderer;
   for (const s of state.cluster.sites) {
@@ -380,46 +332,27 @@ function drawSites(renderer, state) {
     else if (s.kind === 'wreck') drawWreck(renderer, s, p);
     else if (s.kind === 'signal') drawSignal(renderer, s, p);
     else if (s.kind === 'relay') drawRelay(renderer, s, p);
+    else if (s.kind === 'cache') drawCache(renderer, s, p);
     else if (s.kind === 'wormhole') drawWormhole(renderer, s, p);
   }
 }
-
-/** Charted currents: the safe Vela ribbon and its risky Ember twin. */
 function drawCurrent(renderer, state) {
-  const list = state.cluster.currents || (state.cluster.current ? [state.cluster.current] : []);
-  for (const c of list) {
-    if (c.revealed) drawCurrentBranch(renderer, c);
-  }
-  drawRouteReveal(renderer, state);
-}
-
-function drawCurrentBranch(renderer, c) {
+  const c = state.cluster.current;
+  if (!c || !c.revealed) return;
   const { ctx } = renderer;
   const t = renderer.time;
-  const risky = !!c.risky;
   const a = worldToScreen(renderer, c.ax, c.ay);
   const b = worldToScreen(renderer, c.bx, c.by);
   if (Math.max(a.x, b.x) < -200 || Math.min(a.x, b.x) > renderer.width + 200) return;
-
   const ang = Math.atan2(c.by - c.ay, c.bx - c.ax);
   const nx = Math.cos(ang + Math.PI / 2);
   const ny = Math.sin(ang + Math.PI / 2);
-  const edge = risky ? '255,140,110' : '160,240,255';
-  const spine = risky ? '255,205,170' : '180,245,255';
-
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
-  // soft corridor wash
   const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-  if (risky) {
-    grad.addColorStop(0, 'rgba(255,140,90,0.2)');
-    grad.addColorStop(0.5, 'rgba(255,110,80,0.11)');
-    grad.addColorStop(1, 'rgba(255,180,120,0.16)');
-  } else {
-    grad.addColorStop(0, 'rgba(90,220,255,0.16)');
-    grad.addColorStop(0.5, 'rgba(120,180,255,0.08)');
-    grad.addColorStop(1, 'rgba(150,140,255,0.14)');
-  }
+  grad.addColorStop(0, 'rgba(90,220,255,0.16)');
+  grad.addColorStop(0.5, 'rgba(120,180,255,0.08)');
+  grad.addColorStop(1, 'rgba(150,140,255,0.14)');
   ctx.strokeStyle = grad;
   ctx.lineWidth = c.width * 1.5;
   ctx.lineCap = 'round';
@@ -427,11 +360,9 @@ function drawCurrentBranch(renderer, c) {
   ctx.moveTo(a.x, a.y);
   ctx.lineTo(b.x, b.y);
   ctx.stroke();
-
-  // flowing dashes along the spine
-  ctx.setLineDash([risky ? 14 : 26, 20]);
-  ctx.lineDashOffset = -(t * (risky ? 140 : 90)) % 46;
-  ctx.strokeStyle = `rgba(${spine},0.62)`;
+  ctx.setLineDash([26, 20]);
+  ctx.lineDashOffset = -(t * 90) % 46;
+  ctx.strokeStyle = 'rgba(180,245,255,0.55)';
   ctx.lineWidth = 2.2;
   for (const off of [-0.55, 0, 0.55]) {
     ctx.beginPath();
@@ -440,91 +371,122 @@ function drawCurrentBranch(renderer, c) {
     ctx.stroke();
   }
   ctx.setLineDash([]);
-
-  // mouth: a bright ringed aperture that pulses as it "ignites"
   const lit = Math.max(c.mouthLit, 0.5 + 0.5 * Math.sin(t * 2.4));
   for (let i = 0; i < 2; i++) {
-    ctx.strokeStyle = `rgba(${edge},${0.35 + 0.35 * lit - i * 0.15})`;
+    ctx.strokeStyle = `rgba(160,240,255,${0.35 + 0.35 * lit - i * 0.15})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(a.x, a.y, 16 + i * 10 + lit * 4, 0, TAU);
     ctx.stroke();
   }
   const mg = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 46);
-  mg.addColorStop(0, risky ? `rgba(255,190,150,${0.6 * lit})` : `rgba(190,250,255,${0.55 * lit})`);
-  mg.addColorStop(1, risky ? 'rgba(255,110,80,0)' : 'rgba(90,180,255,0)');
+  mg.addColorStop(0, `rgba(190,250,255,${0.55 * lit})`);
+  mg.addColorStop(1, 'rgba(90,180,255,0)');
   ctx.fillStyle = mg;
   ctx.beginPath();
   ctx.arc(a.x, a.y, 46, 0, TAU);
   ctx.fill();
-
-  // branch plate: name + the trade, on a dark plate so it survives thumbnail scale
-  const label = risky ? 'EMBER · HULL → FUEL' : 'VELA · SAFE → RELAY K';
-  ctx.font = '700 14px "SF Mono", Consolas, monospace';
-  const w = ctx.measureText(label).width;
-  ctx.fillStyle = 'rgba(3,9,18,0.82)';
-  ctx.fillRect(a.x - w / 2 - 8, a.y - 49, w + 16, 22);
-  ctx.fillStyle = risky ? '#ffb08a' : '#bff4ff';
+  ctx.fillStyle = 'rgba(200,245,255,0.95)';
+  ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(label, a.x, a.y - 34);
-  if (risky) {
-    ctx.font = '11px "SF Mono", Consolas, monospace';
-    ctx.fillStyle = 'rgba(255,190,160,0.9)';
-    ctx.fillText('HOT CORRIDOR · PAYS FUEL', a.x, a.y + 28);
-  }
+  ctx.fillText('VELA CURRENT', a.x, a.y - 40);
   ctx.restore();
 }
-
-/**
- * The scan tween: a dashed route line draws itself from the scanned world out to each newly
- * charted mouth. One scan event, two visible branches, so the choice reads as a consequence.
- */
-function drawRouteReveal(renderer, state) {
-  const cluster = state.cluster;
-  const prompt = cluster.planets && cluster.planets.find((p) => p.mapsCurrent);
-  const reveal = Math.max(0, Math.min(1, cluster.routeReveal || 0));
-  if (!prompt || reveal <= 0) return;
+function drawRouteArrows(renderer, state) {
+  if (!state.mission || !state.mission.vela) return;
   const { ctx } = renderer;
-  const o = worldToScreen(renderer, prompt.x, prompt.y);
-  const list = cluster.currents || [];
+  const cluster = state.cluster;
+  const coreStage = !!state.mission.reefKey;
+  const from = coreStage ? cluster.relayK : cluster.kestrel;
+  const safeTo = coreStage ? cluster.beacon : cluster.relayK;
+  const viaDepot = !coreStage ? cluster.depot : null;
+  const chosen = state.route && state.route.committed ? state.route.choice : null;
+  const A = worldToScreen(renderer, from.x, from.y);
+  const Braw = worldToScreen(renderer, safeTo.x, safeTo.y);
+  const D = viaDepot ? worldToScreen(renderer, viaDepot.x, viaDepot.y) : null;
+  const clampToScreen = (p, margin = 42) => {
+    let x = p.x; let y = p.y;
+    if (x < margin) x = margin;
+    if (x > renderer.width - margin) x = renderer.width - margin;
+    if (y < margin) y = margin;
+    if (y > renderer.height - margin) y = renderer.height - margin;
+    return { x, y, clamped: x !== p.x || y !== p.y };
+  };
+  const Bc = clampToScreen(Braw);
+  const B = Bc;
   ctx.save();
-  ctx.globalCompositeOperation = 'screen';
-  for (const c of list) {
-    if (!c.revealed) continue;
-    const m = worldToScreen(renderer, c.ax, c.ay);
-    if (Math.max(o.x, m.x) < -100 || Math.min(o.x, m.x) > renderer.width + 100) continue;
-    const ex = o.x + (m.x - o.x) * reveal;
-    const ey = o.y + (m.y - o.y) * reveal;
-    const color = c.risky ? 'rgba(255,170,130,0.92)' : 'rgba(150,245,255,0.9)';
-    ctx.setLineDash([9, 7]);
-    ctx.lineDashOffset = -(renderer.time * 60) % 16;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = c.risky ? 3 : 2.4;
+  ctx.strokeStyle = chosen === 'safe' ? 'rgba(255,214,148,0.98)' : 'rgba(255,198,115,0.72)';
+  ctx.lineWidth = chosen === 'safe' ? 7 : 5;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(A.x, A.y);
+  if (D) {
+    ctx.quadraticCurveTo(D.x + 30, D.y - 20, D.x, D.y);
+    ctx.quadraticCurveTo((D.x + B.x) / 2 - 40, (D.y + B.y) / 2 + 40, B.x, B.y);
+  } else {
+    ctx.quadraticCurveTo((A.x + B.x) / 2, Math.min(A.y, B.y) - 150, B.x, B.y);
+  }
+  ctx.stroke();
+  const C0 = worldToScreen(renderer, cluster.current.ax, cluster.current.ay);
+  const C1raw = worldToScreen(renderer, cluster.current.bx, cluster.current.by);
+  const C1 = clampToScreen(C1raw);
+  const ang = Math.atan2(C1.y - C0.y, C1.x - C0.x);
+  ctx.strokeStyle = chosen === 'current' ? 'rgba(200,180,255,1)' : 'rgba(169,154,255,0.9)';
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.lineWidth = chosen === 'current' ? 7 : 5;
+  for (let i = 1; i < 9; i++) {
+    const t = i / 9;
+    const x = C0.x + (C1.x - C0.x) * t;
+    const y = C0.y + (C1.y - C0.y) * t;
     ctx.beginPath();
-    ctx.moveTo(o.x, o.y);
-    ctx.lineTo(ex, ey);
+    ctx.moveTo(x + Math.cos(ang) * 13, y + Math.sin(ang) * 13);
+    ctx.lineTo(x + Math.cos(ang + 2.5) * 13, y + Math.sin(ang + 2.5) * 13);
+    ctx.lineTo(x + Math.cos(ang - 2.5) * 13, y + Math.sin(ang - 2.5) * 13);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.textAlign = 'center';
+  if (D) {
+    ctx.strokeStyle = 'rgba(255,214,148,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(D.x, D.y, 24, 0, TAU);
     ctx.stroke();
-    ctx.setLineDash([]);
-    if (reveal > 0.72) {
-      const ang = Math.atan2(m.y - o.y, m.x - o.x);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - Math.cos(ang - 0.45) * 12, ey - Math.sin(ang - 0.45) * 12);
-      ctx.lineTo(ex - Math.cos(ang + 0.45) * 12, ey - Math.sin(ang + 0.45) * 12);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(255,226,186,0.98)';
+    ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('DEPOT K-12', D.x, D.y - 38);
+    ctx.font = 'bold 22px "SF Mono", Consolas, monospace';
+    ctx.fillText('SAFE F−28 · H0 · 2:30', (A.x + D.x) / 2, (A.y + D.y) / 2 - 22);
+  }
+  const midC = { x: (C0.x + C1.x) / 2, y: (C0.y + C1.y) / 2 };
+  ctx.fillStyle = 'rgba(218,204,255,0.98)';
+  ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('VELA CURRENT', midC.x, midC.y + 48);
+  ctx.font = 'bold 22px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = 'rgba(255,155,140,0.98)';
+  ctx.fillText(coreStage && state.ship.sailInstalled ? 'F−4 · H−8 · 0:45' : 'F−8 · H−16 · 0:45', midC.x, midC.y + 76);
+  ctx.fillStyle = 'rgba(255,232,190,0.98)';
+  ctx.beginPath();
+  ctx.arc(B.x, B.y, 12, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,214,148,0.95)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(B.x, B.y, 22, 0, TAU);
+  ctx.stroke();
+  if (Bc.clamped) {
+    ctx.fillStyle = 'rgba(255,232,190,0.98)';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = B.x > renderer.width - 120 ? 'right' : 'left';
+    ctx.fillText(coreStage ? 'CORE →' : 'RELAY K →', B.x + (B.x > renderer.width - 120 ? -30 : 30), B.y - 22);
   }
   ctx.restore();
 }
-
 function drawRelay(renderer, s, p) {
   const { ctx } = renderer;
   const t = renderer.time;
   ctx.save();
   ctx.translate(p.x, p.y);
-  // a broken spire with a warm beacon node
   ctx.strokeStyle = s.arrived ? '#ffe39a' : '#c48bff';
   ctx.fillStyle = 'rgba(28,30,46,0.9)';
   ctx.lineWidth = 1.6;
@@ -546,18 +508,17 @@ function drawRelay(renderer, s, p) {
   ctx.beginPath();
   ctx.arc(2, -22, 22, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = s.arrived ? '#ffe39a' : 'rgba(220,190,255,0.9)';
-  ctx.font = '9px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = s.arrived ? '#ffe39a' : 'rgba(230,205,255,0.95)';
+  ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('RELAY K', 0, 38);
+  ctx.fillText('RELAY K', 0, 44);
   if (s.arrived) {
-    ctx.fillStyle = 'rgba(255,227,154,0.9)';
-    ctx.font = '8px "SF Mono", Consolas, monospace';
-    ctx.fillText('◆ ARRIVED', 0, 50);
+    ctx.fillStyle = 'rgba(255,227,154,0.95)';
+    ctx.font = 'bold 15px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('◆ ARRIVED', 0, 62);
   }
   ctx.restore();
 }
-
 function drawDepot(renderer, s, p) {
   const { ctx } = renderer;
   const t = renderer.time;
@@ -585,13 +546,35 @@ function drawDepot(renderer, s, p) {
   ctx.beginPath();
   ctx.arc(p.x, p.y, 3.2, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,214,148,0.85)';
-  ctx.font = '9px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = 'rgba(255,226,186,0.95)';
+  ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(s.name, p.x, p.y + 46);
+  ctx.fillText(s.name, p.x, p.y + 52);
   ctx.restore();
 }
-
+function drawCache(renderer, s, p) {
+  const { ctx } = renderer;
+  const t = renderer.time;
+  ctx.save();
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + s.x);
+  ctx.strokeStyle = `rgba(150,240,255,${0.35 + pulse * 0.3})`;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 23, 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(210,250,255,0.9)';
+  for (let i = 0; i < 3; i++) {
+    const a = t * 0.3 + (i / 3) * TAU;
+    ctx.beginPath();
+    ctx.arc(p.x + Math.cos(a) * 13, p.y + Math.sin(a) * 13, 4, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = s.collected ? 'rgba(140,180,195,0.75)' : 'rgba(200,248,255,0.95)';
+  ctx.font = 'bold 21px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(s.collected ? 'ICE WELL · EMPTY' : 'ICE WELL', p.x, p.y + 48);
+  ctx.restore();
+}
 function drawWreck(renderer, s, p) {
   const { ctx } = renderer;
   const t = renderer.time;
@@ -611,63 +594,13 @@ function drawWreck(renderer, s, p) {
   ctx.beginPath();
   ctx.moveTo(-4, -10); ctx.lineTo(-2, 9);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(196,139,255,0.85)';
-  ctx.font = '8px "SF Mono", Consolas, monospace';
+  ctx.fillStyle = 'rgba(214,175,255,0.95)';
+  ctx.font = 'bold 18px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('DERELICT', 0, 26);
+  ctx.rotate(-(0.5 + Math.sin(t * 0.3 + s.x) * 0.08));
+  ctx.fillText('LONG WINTER', 0, 30);
   ctx.restore();
 }
-
-function drawSignal(renderer, s, p) {
-  const { ctx } = renderer;
-  const t = renderer.time;
-  ctx.save();
-  for (let i = 0; i < 3; i++) {
-    const ph = ((t * 0.6 + i / 3) % 1);
-    ctx.strokeStyle = `rgba(150,240,255,${0.5 * (1 - ph)})`;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 8 + ph * 34, 0, TAU);
-    ctx.stroke();
-  }
-  ctx.fillStyle = '#bff3ff';
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, 3, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(150,240,255,0.8)';
-  ctx.beginPath();
-  ctx.moveTo(p.x, p.y - 10); ctx.lineTo(p.x, p.y - 22);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(150,240,255,0.85)';
-  ctx.font = '8px "SF Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('SIGNAL', p.x, p.y + 44);
-  ctx.restore();
-}
-
-function drawWormhole(renderer, s, p) {
-  const { ctx } = renderer;
-  const t = renderer.time;
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  for (let i = 0; i < 5; i++) {
-    const rr = 8 + i * 5;
-    ctx.strokeStyle = `rgba(200,140,255,${0.6 - i * 0.1})`;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(0, 0, rr, t * (0.6 + i * 0.15), t * (0.6 + i * 0.15) + Math.PI * 1.4);
-    ctx.stroke();
-  }
-  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 20);
-  g.addColorStop(0, 'rgba(220,180,255,0.5)');
-  g.addColorStop(1, 'rgba(120,60,200,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 0, 20, 0, TAU);
-  ctx.fill();
-  ctx.restore();
-}
-
 function drawBeacon(renderer, state) {
   const beacon = state.cluster.beacon;
   const p = worldToScreen(renderer, beacon.x, beacon.y);
@@ -683,35 +616,147 @@ function drawBeacon(renderer, state) {
   ctx.beginPath();
   ctx.arc(p.x, p.y, 160, 0, TAU);
   ctx.fill();
-
-  for (let i = 0; i < 3; i++) {
-    const ph = ((t * 0.35 + i / 3) % 1);
-    ctx.strokeStyle = `rgba(255,214,148,${0.6 * (1 - ph)})`;
-    ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const ph = ((t * 0.35 + i / 4) % 1);
+    ctx.strokeStyle = `rgba(255,214,148,${0.62 * (1 - ph)})`;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 24 + ph * 90, 0, TAU);
+    ctx.arc(p.x, p.y, 34 + ph * 150, 0, TAU);
     ctx.stroke();
   }
-
-  ctx.strokeStyle = '#ffd694';
-  ctx.lineWidth = 2;
+  const R = beacon.online ? 118 : 96;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(t * 0.08);
+  for (let ring = 0; ring < 3; ring++) {
+    const rr = R * (0.62 + ring * 0.2);
+    ctx.strokeStyle = ring === 1 ? 'rgba(255,240,200,0.95)' : 'rgba(255,205,120,0.72)';
+    ctx.lineWidth = 7 - ring * 1.5;
+    ctx.setLineDash(ring === 1 ? [46, 16] : []);
+    ctx.beginPath();
+    ctx.arc(0, 0, rr, t * (0.2 + ring * 0.1), t * (0.2 + ring * 0.1) + Math.PI * 1.55);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if (beacon.online) {
+    const core = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.55);
+    core.addColorStop(0, 'rgba(255,255,245,1)');
+    core.addColorStop(0.4, 'rgba(255,225,150,0.8)');
+    core.addColorStop(1, 'rgba(255,170,70,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(0, 0, R * 0.55, 0, TAU); ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,232,190,0.95)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU + t * 0.2;
-    const x = p.x + Math.cos(a) * 26;
-    const y = p.y + Math.sin(a) * 26;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const x = Math.cos(a) * R * 0.36;
+    const y = Math.sin(a) * R * 0.36;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,214,148,0.95)';
-  ctx.font = '11px "SF Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('CORE BEACON', p.x, p.y + 52);
+  ctx.restore();
+  if (state.mode !== 'end') {
+    ctx.fillStyle = 'rgba(255,232,190,0.98)';
+    ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(beacon.online ? 'CORE ONLINE' : 'CORE BEACON', p.x, p.y + R + 52);
+    ctx.font = '17px "SF Mono", Consolas, monospace';
+    ctx.fillStyle = 'rgba(255,214,148,0.8)';
+    ctx.fillText(beacon.online ? 'ATLAS TRANSMITTED' : 'REEF KEY REQUIRED', p.x, p.y + R + 78);
+  }
   ctx.restore();
   state.cluster._beaconScreen = p;
 }
-
+function drawAtlasPulse(renderer, state) {
+  const { ctx } = renderer;
+  const beacon = state.cluster.beacon;
+  const p = worldToScreen(renderer, beacon.x, beacon.y);
+  const t = renderer.time;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 1.7);
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const wash = ctx.createRadialGradient(p.x, p.y, 20, p.x, p.y, 560);
+  wash.addColorStop(0, `rgba(255,236,190,${0.30 + 0.08 * pulse})`);
+  wash.addColorStop(0.3, 'rgba(255,196,110,0.17)');
+  wash.addColorStop(0.66, 'rgba(82,219,210,0.10)');
+  wash.addColorStop(1, 'rgba(20,60,90,0)');
+  ctx.fillStyle = wash;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 560, 0, TAU);
+  ctx.fill();
+  const teal = ctx.createRadialGradient(p.x - 360, p.y + 150, 20, p.x - 360, p.y + 150, 420);
+  teal.addColorStop(0, 'rgba(70,200,210,0.16)');
+  teal.addColorStop(1, 'rgba(30,80,110,0)');
+  ctx.fillStyle = teal;
+  ctx.beginPath();
+  ctx.arc(p.x - 360, p.y + 150, 420, 0, TAU);
+  ctx.fill();
+  const violet = ctx.createRadialGradient(p.x + 230, p.y - 260, 20, p.x + 230, p.y - 260, 360);
+  violet.addColorStop(0, 'rgba(150,130,255,0.14)');
+  violet.addColorStop(1, 'rgba(40,30,90,0)');
+  ctx.fillStyle = violet;
+  ctx.beginPath();
+  ctx.arc(p.x + 230, p.y - 260, 360, 0, TAU);
+  ctx.fill();
+  const targets = [state.cluster.kestrel, state.cluster.depot, state.cluster.relayK,
+    state.cluster.reef, state.cluster.iceWell, state.cluster.wreck];
+  for (let i = 0; i < targets.length; i++) {
+    const q = worldToScreen(renderer, targets[i].x, targets[i].y);
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(len, 620);
+    ctx.strokeStyle = `rgba(255,214,148,${0.16 + 0.10 * Math.sin(t * 2 + i)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([2, 10]);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + (dx / len) * reach, p.y + (dy / len) * reach);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (let i = 0; i < 6; i++) {
+    const ph = ((t * 0.16 + i / 6) % 1);
+    const r = 90 + ph * 470;
+    ctx.strokeStyle = `rgba(255,226,170,${0.30 * (1 - ph)})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, TAU);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * TAU + t * 0.05;
+    const inner = 120;
+    const outer = 250 + 40 * Math.sin(t * 1.3 + i);
+    ctx.strokeStyle = `rgba(255,232,190,${0.10 + 0.09 * pulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.x + Math.cos(a) * inner, p.y + Math.sin(a) * inner);
+    ctx.lineTo(p.x + Math.cos(a) * outer, p.y + Math.sin(a) * outer);
+    ctx.stroke();
+  }
+  const flare = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 170);
+  flare.addColorStop(0, 'rgba(255,255,246,0.9)');
+  flare.addColorStop(0.18, 'rgba(255,240,190,0.55)');
+  flare.addColorStop(0.5, 'rgba(255,190,90,0.18)');
+  flare.addColorStop(1, 'rgba(255,160,60,0)');
+  ctx.fillStyle = flare;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 170, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  if (state.mode !== 'end') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,244,210,0.95)';
+    ctx.font = 'bold 22px "SF Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('VELA ATLAS · ' + (state.mission.core ? '3/3' : '2/3'), p.x, p.y + 168);
+    ctx.restore();
+  }
+}
 function drawPlanets(renderer, state) {
   const { ctx } = renderer;
   for (const planet of state.cluster.planets) {
@@ -721,7 +766,6 @@ function drawPlanets(renderer, state) {
     drawPlanet(renderer, planet, p);
   }
 }
-
 export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = {}) {
   const palettes = {
     rocky: ['#8a7f74', '#b3a28f', '#3f3833'],
@@ -730,11 +774,10 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
     ice: ['#bfe3f2', '#7fb4cc', '#e8f7ff'],
     volcanic: ['#3a2320', '#ff6a3d', '#7a2f22'],
     ringed: ['#b98a5e', '#f0d6a8', '#6b4a33'],
+    reef: ['#7c432c', '#d98452', '#321610'],
   };
   const [c0, c1, c2] = palettes[type] || palettes.rocky;
   const seedR = (seed % 1000) / 1000;
-
-  // atmosphere halo
   const halo = ctx.createRadialGradient(cx, cy, radius * 0.85, cx, cy, radius * 1.35);
   halo.addColorStop(0, hexA(c1, type === 'volcanic' ? 0.5 : 0.4));
   halo.addColorStop(0.5, hexA(c0, 0.14));
@@ -743,8 +786,6 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
   ctx.beginPath();
   ctx.arc(cx, cy, radius * 1.35, 0, TAU);
   ctx.fill();
-
-  // body base
   const body = ctx.createRadialGradient(cx - radius * 0.4, cy - radius * 0.4, radius * 0.1, cx, cy, radius);
   body.addColorStop(0, lighten(c1, 0.32));
   body.addColorStop(0.55, lighten(c0, 0.12));
@@ -753,13 +794,10 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fill();
-
-  // type detailing, clipped to the disc
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.clip();
-
   if (type === 'gas' || type === 'ringed') {
     for (let i = -5; i <= 5; i++) {
       const yy = cy + (i / 6) * radius * 0.95;
@@ -767,7 +805,6 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
       ctx.fillStyle = i % 2 === 0 ? hexA(c1, 0.22 + 0.06 * seedR) : hexA(c2, 0.28);
       ctx.fillRect(cx - radius, yy - band / 2, radius * 2, band);
     }
-    // storm oval
     const sx = cx + (seedR - 0.5) * radius * 0.9;
     const sy = cy + (Math.sin(seedR * 20) * radius * 0.4);
     ctx.fillStyle = hexA(type === 'ringed' ? '#8a5a3a' : '#8a4a2a', 0.5);
@@ -830,8 +867,27 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
     ctx.beginPath();
     ctx.ellipse(cx, cy - radius * 0.62, radius * 0.48, radius * 0.2, 0, 0, TAU);
     ctx.fill();
+  } else if (type === 'reef') {
+    ctx.strokeStyle = 'rgba(80,235,220,0.55)';
+    ctx.lineWidth = Math.max(1.4, radius * 0.012);
+    for (let i = 0; i < 9; i++) {
+      const a = seedR * 13 + i * 1.55;
+      const r0 = radius * (0.12 + (i % 4) * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a + 0.22) * radius * 0.55, cy + Math.sin(a + 0.22) * radius * 0.55);
+      ctx.lineTo(cx + Math.cos(a - 0.18) * radius * 0.84, cy + Math.sin(a - 0.18) * radius * 0.84);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,205,150,0.18)';
+    for (let i = 0; i < 6; i++) {
+      const a = seedR * 8 + i * 2.1;
+      const d = ((i * 0.16 + seedR) % 1) * radius * 0.8;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, radius * 0.06, 0, TAU);
+      ctx.fill();
+    }
   } else {
-    // rocky craters
     ctx.fillStyle = 'rgba(40,34,30,0.4)';
     for (let i = 0; i < 11; i++) {
       const a = seedR * 14 + i * 1.7;
@@ -843,8 +899,6 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
       ctx.fill();
     }
   }
-
-  // terminator shading
   const shade = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
   shade.addColorStop(0, 'rgba(255,255,255,0.10)');
   shade.addColorStop(0.5, 'rgba(0,0,0,0)');
@@ -852,20 +906,16 @@ export function drawPlanetBody(ctx, cx, cy, radius, type, seed, time, options = 
   ctx.fillStyle = shade;
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
   ctx.restore();
-
-  // rim light
   ctx.strokeStyle = hexA(c1, 0.5);
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, radius - 0.5, 0, TAU);
   ctx.stroke();
 }
-
 function drawPlanet(renderer, planet, p) {
   const { ctx } = renderer;
   const t = renderer.time;
   ctx.save();
-
   if (planet.type === 'ringed') {
     drawRing(renderer, p.x, p.y, planet.radius, planet.ringTilt, 0.5);
   }
@@ -873,29 +923,26 @@ function drawPlanet(renderer, planet, p) {
   if (planet.type === 'ringed') {
     drawRingFront(renderer, p.x, p.y, planet.radius, planet.ringTilt, 0.5);
   }
-
   if (planet.scanned) {
-    ctx.strokeStyle = 'rgba(95,230,255,0.35)';
-    ctx.setLineDash([3, 5]);
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(95,230,255,0.42)';
+    ctx.setLineDash([5, 7]);
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, planet.radius + 10, 0, TAU);
+    ctx.arc(p.x, p.y, planet.radius + 12, 0, TAU);
     ctx.stroke();
     ctx.setLineDash([]);
-    // catalogue tick
-    ctx.fillStyle = 'rgba(95,230,255,0.9)';
-    ctx.font = '8px "SF Mono", Consolas, monospace';
+    ctx.fillStyle = 'rgba(120,242,255,0.95)';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('✓ CATALOGUED', p.x, p.y + planet.radius + 24);
+    ctx.fillText('✓ ' + planet.name + ' MAPPED', p.x, p.y - planet.radius - 20);
   } else if (planet.revealed) {
-    ctx.fillStyle = 'rgba(159,199,219,0.6)';
-    ctx.font = '8px "SF Mono", Consolas, monospace';
+    ctx.fillStyle = 'rgba(200,232,240,0.78)';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(planet.name, p.x, p.y + planet.radius + 18);
+    ctx.fillText(planet.name, p.x, p.y - planet.radius - 20);
   }
   ctx.restore();
 }
-
 function drawRing(renderer, cx, cy, radius, tilt, scale) {
   const { ctx } = renderer;
   ctx.save();
@@ -912,7 +959,6 @@ function drawRing(renderer, cx, cy, radius, tilt, scale) {
   }
   ctx.restore();
 }
-
 function drawRingFront(renderer, cx, cy, radius, tilt, scale) {
   const { ctx } = renderer;
   ctx.save();
@@ -929,7 +975,6 @@ function drawRingFront(renderer, cx, cy, radius, tilt, scale) {
   }
   ctx.restore();
 }
-
 function drawBursts(renderer, state) {
   const { ctx } = renderer;
   for (const b of renderer.bursts) {
@@ -952,7 +997,6 @@ function drawBursts(renderer, state) {
     }
   }
 }
-
 function drawParticles(renderer, state) {
   const { ctx } = renderer;
   ctx.save();
@@ -977,15 +1021,12 @@ function drawParticles(renderer, state) {
   }
   ctx.restore();
 }
-
 function drawShip(renderer, state) {
   const { ctx } = renderer;
   const ship = state.ship;
   const p = worldToScreen(renderer, ship.x, ship.y);
   const t = renderer.time;
-  const S = 10.4;
-
-  // drift trail: a soft cyan wake that widens toward the ship
+  const S = 4.2;
   if (ship.trail.length > 1) {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
@@ -998,7 +1039,7 @@ function drawShip(renderer, state) {
       const life = Math.max(0, b.life);
       const near = i / ship.trail.length;
       ctx.strokeStyle = `rgba(120,235,255,${0.34 * life * near})`;
-      ctx.lineWidth = (3.6 + near * 5.2) * life;
+      ctx.lineWidth = (1.5 + near * 2.2) * life;
       ctx.beginPath();
       ctx.moveTo(sa.x, sa.y);
       ctx.lineTo(sb.x, sb.y);
@@ -1006,8 +1047,6 @@ function drawShip(renderer, state) {
     }
     ctx.restore();
   }
-
-  // scanner reach
   if (ship.scannerRange > 0) {
     ctx.save();
     ctx.strokeStyle = 'rgba(95,230,255,0.12)';
@@ -1018,42 +1057,35 @@ function drawShip(renderer, state) {
     ctx.stroke();
     ctx.restore();
   }
-
   const back = ship.angle + Math.PI;
   const glowAmt = Math.max(ship.engineGlow, ship.flame * 0.8);
-
-  // engine glow: broad halo behind the ship, plus a hot inner core
   if (glowAmt > 0.02) {
-    const gx = p.x + Math.cos(back) * 112;
-    const gy = p.y + Math.sin(back) * 112;
+    const gx = p.x + Math.cos(back) * 46;
+    const gy = p.y + Math.sin(back) * 46;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, 210);
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, 110);
     g.addColorStop(0, `rgba(190,250,255,${0.8 * glowAmt})`);
     g.addColorStop(0.3, `rgba(90,205,255,${0.46 * glowAmt})`);
     g.addColorStop(1, 'rgba(40,100,200,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(gx, gy, 210, 0, TAU);
+    ctx.arc(gx, gy, 110, 0, TAU);
     ctx.fill();
-
-    const core = ctx.createRadialGradient(gx, gy, 0, gx, gy, 58);
+    const core = ctx.createRadialGradient(gx, gy, 0, gx, gy, 28);
     core.addColorStop(0, `rgba(255,255,255,${0.9 * glowAmt})`);
     core.addColorStop(0.5, `rgba(150,240,255,${0.55 * glowAmt})`);
     core.addColorStop(1, 'rgba(90,205,255,0)');
     ctx.fillStyle = core;
     ctx.beginPath();
-    ctx.arc(gx, gy, 58, 0, TAU);
+    ctx.arc(gx, gy, 28, 0, TAU);
     ctx.fill();
     ctx.restore();
   }
-
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(ship.angle);
   ctx.scale(S, S);
-
-  // hull silhouette: a survey needle with swept wings
   ctx.beginPath();
   ctx.moveTo(19, 0);
   ctx.lineTo(4, -6);
@@ -1072,8 +1104,6 @@ function drawShip(renderer, state) {
   ctx.strokeStyle = '#5fe6ff';
   ctx.lineWidth = 1.1;
   ctx.stroke();
-
-  // cockpit
   ctx.fillStyle = '#2b6f8a';
   ctx.beginPath();
   ctx.ellipse(6, 0, 4, 2.4, 0, 0, TAU);
@@ -1082,8 +1112,26 @@ function drawShip(renderer, state) {
   ctx.beginPath();
   ctx.arc(7.5, 0, 1.4, 0, TAU);
   ctx.fill();
-
-  // thruster flare: layered plume out of the tail
+  if (ship.sailInstalled) {
+    const flick = 0.7 + 0.3 * Math.sin(t * 5);
+    for (const side of [-1, 1]) {
+      const grad = ctx.createLinearGradient(-4, side * 5, -12, side * 22);
+      grad.addColorStop(0, `rgba(210,250,255,${0.85 * flick})`);
+      grad.addColorStop(0.55, `rgba(95,230,255,${0.55 * flick})`);
+      grad.addColorStop(1, 'rgba(130,110,255,0.05)');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = 'rgba(180,245,255,0.9)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(-3, side * 4.2);
+      ctx.lineTo(-12, side * 21);
+      ctx.lineTo(-19, side * 22);
+      ctx.lineTo(-14, side * 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   if (ship.flame > 0.02) {
     const flick = Math.sin(t * 42) * 1.6 + Math.sin(t * 91) * 0.9;
     const len = 10 + ship.flame * 13 + flick;
@@ -1098,8 +1146,6 @@ function drawShip(renderer, state) {
     ctx.lineTo(-11, 3.9);
     ctx.closePath();
     ctx.fill();
-
-    // white-hot core
     const coreLen = len * 0.52;
     const cg = ctx.createLinearGradient(-12, 0, -12 - coreLen, 0);
     cg.addColorStop(0, `rgba(255,255,255,${0.95 * ship.flame})`);
@@ -1113,18 +1159,15 @@ function drawShip(renderer, state) {
     ctx.fill();
   }
   ctx.restore();
-
-  // shield shimmer if recently damaged
   const sinceHit = state.now - ship.lastDamageAt;
   if (sinceHit < 0.5) {
     ctx.strokeStyle = `rgba(255,123,138,${0.5 * (1 - sinceHit / 0.5)})`;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 84, 0, TAU);
+    ctx.arc(p.x, p.y, 44, 0, TAU);
     ctx.stroke();
   }
 }
-
 function drawScanRing(renderer, state) {
   const scan = state.scan;
   if (!scan.target && !scan.hovered) return;
@@ -1133,7 +1176,6 @@ function drawScanRing(renderer, state) {
   const { ctx } = renderer;
   const baseR = target.radius + 14;
   const pulse = scan.pulse;
-
   ctx.save();
   if (scan.hovered === target && !scan.active) {
     ctx.strokeStyle = 'rgba(95,230,255,0.32)';
@@ -1144,7 +1186,6 @@ function drawScanRing(renderer, state) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-
   if (scan.active) {
     const progress = scan.progress;
     ctx.strokeStyle = 'rgba(95,230,255,0.25)';
@@ -1152,7 +1193,6 @@ function drawScanRing(renderer, state) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, baseR, 0, TAU);
     ctx.stroke();
-
     ctx.strokeStyle = '#5fe6ff';
     ctx.lineWidth = 3;
     ctx.shadowColor = '#5fe6ff';
@@ -1161,7 +1201,6 @@ function drawScanRing(renderer, state) {
     ctx.arc(p.x, p.y, baseR, -Math.PI / 2, -Math.PI / 2 + TAU * progress);
     ctx.stroke();
     ctx.shadowBlur = 0;
-
     const sweep = -Math.PI / 2 + TAU * progress;
     const sx = p.x + Math.cos(sweep) * baseR;
     const sy = p.y + Math.sin(sweep) * baseR;
@@ -1170,7 +1209,6 @@ function drawScanRing(renderer, state) {
     ctx.arc(sx, sy, 3, 0, TAU);
     ctx.fill();
   }
-
   if (pulse > 0) {
     ctx.strokeStyle = `rgba(95,230,255,${0.18 * pulse})`;
     ctx.lineWidth = 1.5;
@@ -1180,7 +1218,267 @@ function drawScanRing(renderer, state) {
   }
   ctx.restore();
 }
-
+function drawSurfaceScene(renderer, state) {
+  const { ctx } = renderer;
+  const W = renderer.width;
+  const H = renderer.height;
+  const t = renderer.time;
+  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.72);
+  sky.addColorStop(0, '#2a160f');
+  sky.addColorStop(0.42, '#6b2f1c');
+  sky.addColorStop(0.72, '#d77a45');
+  sky.addColorStop(1, '#f0b06c');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  const sunX = W * 0.72;
+  const sunY = H * 0.28;
+  const sun = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 260);
+  sun.addColorStop(0, 'rgba(255,245,210,0.95)');
+  sun.addColorStop(0.15, 'rgba(255,220,150,0.5)');
+  sun.addColorStop(1, 'rgba(255,170,90,0)');
+  ctx.fillStyle = sun;
+  ctx.beginPath(); ctx.arc(sunX, sunY, 260, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,225,190,0.10)';
+  for (let i = 0; i < 5; i++) {
+    const y = H * (0.16 + i * 0.055);
+    ctx.beginPath();
+    ctx.ellipse(W * (0.2 + i * 0.16), y, W * 0.22, H * 0.012, 0.02, 0, TAU);
+    ctx.fill();
+  }
+  const mesas = [
+    { x: -40, w: 340, h: 120, col: '#4a2115' },
+    { x: 240, w: 420, h: 170, col: '#5b2919' },
+    { x: 610, w: 360, h: 140, col: '#4a2115' },
+    { x: 880, w: 520, h: 190, col: '#5b2919' },
+  ];
+  for (const m of mesas) {
+    ctx.fillStyle = m.col;
+    ctx.beginPath();
+    ctx.moveTo(m.x, H * 0.6);
+    ctx.lineTo(m.x + m.w * 0.15, H * 0.6 - m.h);
+    ctx.lineTo(m.x + m.w * 0.8, H * 0.6 - m.h);
+    ctx.lineTo(m.x + m.w, H * 0.6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#7a3a22';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.62);
+  ctx.lineTo(W * 0.18, H * 0.56);
+  ctx.lineTo(W * 0.4, H * 0.61);
+  ctx.lineTo(W * 0.66, H * 0.55);
+  ctx.lineTo(W, H * 0.6);
+  ctx.lineTo(W, H * 0.7);
+  ctx.lineTo(0, H * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  const ground = ctx.createLinearGradient(0, H * 0.62, 0, H);
+  ground.addColorStop(0, '#a95730');
+  ground.addColorStop(0.45, '#8a4226');
+  ground.addColorStop(1, '#4d2214');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, H * 0.62, W, H * 0.38);
+  ctx.strokeStyle = 'rgba(255,190,130,0.16)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    const y = H * (0.66 + i * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(W * 0.3, y + 18, W * 0.65, y - 14, W, y + 8);
+    ctx.stroke();
+  }
+  if (state.rover && state.rover.path) {
+    ctx.save();
+    ctx.strokeStyle = state.rover.path === 'safe' ? 'rgba(255,220,150,0.28)' : 'rgba(240,120,98,0.26)';
+    ctx.lineWidth = 70;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(360, 640);
+    if (state.rover.path === 'safe') {
+      ctx.bezierCurveTo(560, 540, 780, 720, 1050, 590);
+    } else {
+      ctx.bezierCurveTo(600, 700, 820, 520, 1050, 590);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  drawReefBranches(renderer, W * 0.78, H * 0.66, t);
+  drawLander(renderer, 235, 560, t);
+  const key = state.rover ? state.rover.key : { x: 1050, y: 590 };
+  const collected = state.rover && state.rover.collected;
+  const kp = 0.5 + 0.5 * Math.sin(t * 4);
+  ctx.save();
+  const kg = ctx.createRadialGradient(key.x, key.y, 0, key.x, key.y, 72);
+  kg.addColorStop(0, collected ? 'rgba(120,160,170,0.25)' : `rgba(120,255,240,${0.55 + kp * 0.3})`);
+  kg.addColorStop(1, 'rgba(80,230,220,0)');
+  ctx.fillStyle = kg;
+  ctx.beginPath(); ctx.arc(key.x, key.y, 72, 0, TAU); ctx.fill();
+  ctx.strokeStyle = collected ? 'rgba(140,180,190,0.5)' : 'rgba(160,255,245,0.95)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 2; i++) {
+    ctx.beginPath();
+    ctx.arc(key.x, key.y, 22 + i * 12 + kp * 4, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.fillStyle = collected ? 'rgba(190,220,225,0.7)' : '#d9fffb';
+  ctx.font = 'bold 17px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(collected ? 'KEY SECURED' : 'REEF KEY', key.x, key.y - 46);
+  ctx.restore();
+  if (state.rover) {
+    const r = state.rover;
+    ctx.strokeStyle = 'rgba(60,28,16,0.55)';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(400, 648);
+    ctx.quadraticCurveTo((400 + r.x) / 2, 660, r.x, r.y + 9);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,200,150,0.14)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    drawRover(renderer, r, t);
+  }
+  ctx.fillStyle = 'rgba(255,220,180,0.28)';
+  for (let i = 0; i < 34; i++) {
+    const x = ((i * 197 + t * 9 * (1 + (i % 3))) % (W + 60)) - 30;
+    const y = H * 0.63 + ((i * 53) % (H * 0.34));
+    ctx.beginPath(); ctx.arc(x, y, 1.2 + (i % 3) * 0.6, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(244,240,220,0.9)';
+  ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('LUMEN REEF · SURFACE 01', 44, 48);
+  ctx.font = '15px "Segoe UI", Arial, sans-serif';
+  ctx.fillStyle = 'rgba(244,240,220,0.66)';
+  ctx.fillText('TERRACOTTA SHELF · BIOLOGICAL KEY', 44, 74);
+  drawSurfaceVignette(renderer);
+}
+function drawReefBranches(renderer, x0, y0, t) {
+  const { ctx } = renderer;
+  const drawBranch = (x, y, ang, len, depth, width) => {
+    if (depth <= 0 || len < 10) return;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    ctx.strokeStyle = depth > 3 ? 'rgba(48,210,205,0.9)' : 'rgba(96,245,228,0.8)';
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo((x + x2) / 2 + Math.sin(t + depth) * 5, (y + y2) / 2, x2, y2);
+    ctx.stroke();
+    drawBranch(x2, y2, ang - 0.38 - depth * 0.04, len * 0.7, depth - 1, width * 0.68);
+    drawBranch(x2, y2, ang + 0.34 + depth * 0.03, len * 0.66, depth - 1, width * 0.68);
+  };
+  drawBranch(x0, y0 + 70, -1.45, 78, 5, 14);
+  drawBranch(x0 + 70, y0 + 96, -1.15, 62, 4, 11);
+  drawBranch(x0 - 55, y0 + 110, -1.8, 52, 4, 10);
+  const glow = ctx.createRadialGradient(x0, y0 + 70, 0, x0, y0 + 70, 220);
+  glow.addColorStop(0, 'rgba(70,235,220,0.16)');
+  glow.addColorStop(1, 'rgba(70,235,220,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(x0, y0 + 70, 220, 0, TAU); ctx.fill();
+}
+function drawLander(renderer, x, y, t) {
+  const { ctx } = renderer;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(40,16,8,0.45)';
+  ctx.beginPath(); ctx.ellipse(0, 46, 78, 16, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#d9d2c4';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(-44, 10); ctx.lineTo(-66, 44);
+  ctx.moveTo(46, 10); ctx.lineTo(70, 44);
+  ctx.moveTo(-10, 22); ctx.lineTo(-18, 44);
+  ctx.moveTo(12, 22); ctx.lineTo(20, 44);
+  ctx.stroke();
+  ctx.fillStyle = '#e8e4d8';
+  ctx.strokeStyle = '#8f9aa6';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-54, -18);
+  ctx.lineTo(54, -18);
+  ctx.lineTo(40, 14);
+  ctx.lineTo(-44, 14);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  const g = ctx.createLinearGradient(0, -18, 0, 0);
+  g.addColorStop(0, '#8ff4ff');
+  g.addColorStop(1, '#2e7f9d');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(12, -7, 20, 8, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = '#d9d2c4';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-26, -18); ctx.lineTo(-34, -46);
+  ctx.stroke();
+  ctx.fillStyle = '#ffcf7a';
+  ctx.beginPath(); ctx.arc(-34, -48, 4, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(244,240,220,0.8)';
+  ctx.font = 'bold 14px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('KESTREL-9', 0, 66);
+  ctx.restore();
+}
+function drawRover(renderer, r, t) {
+  const { ctx } = renderer;
+  ctx.save();
+  ctx.translate(r.x, r.y);
+  ctx.rotate(r.angle * 0.25);
+  ctx.scale(1.15, 1.15);
+  ctx.fillStyle = 'rgba(40,16,8,0.4)';
+  ctx.beginPath(); ctx.ellipse(0, 20, 38, 9, 0, 0, TAU); ctx.fill();
+  for (const wy of [10, 16]) {
+    for (const wx of [-26, 0, 26]) {
+      ctx.fillStyle = '#221a16';
+      ctx.beginPath(); ctx.arc(wx, wy, 8.5, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#5d6570';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(wx, wy, 4.5, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(120,255,240,0.35)';
+      ctx.beginPath(); ctx.arc(wx, wy, 1.4, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#e7d8bf';
+  ctx.strokeStyle = '#8c5a3a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-32, 2);
+  ctx.lineTo(26, -3);
+  ctx.lineTo(37, 5);
+  ctx.lineTo(22, 13);
+  ctx.lineTo(-30, 13);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#d9d2c4';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(4, -2); ctx.lineTo(6, -30);
+  ctx.stroke();
+  const g = ctx.createRadialGradient(7, -32, 0, 7, -32, 13);
+  g.addColorStop(0, 'rgba(160,255,245,0.9)');
+  g.addColorStop(1, 'rgba(90,230,220,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(7, -32, 13, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#9ff3ff';
+  ctx.beginPath(); ctx.arc(7, -32, 3.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(120,255,240,0.35)';
+  ctx.fillRect(-18, 0, 11, 8);
+  ctx.restore();
+}
+function drawSurfaceVignette(renderer) {
+  const { ctx } = renderer;
+  const W = renderer.width;
+  const H = renderer.height;
+  const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, H * 0.95);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(20,6,2,0.55)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
 function drawVignette(renderer, state) {
   const { ctx } = renderer;
   const g = ctx.createRadialGradient(
@@ -1191,8 +1489,6 @@ function drawVignette(renderer, state) {
   g.addColorStop(1, 'rgba(0,0,0,0.5)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, renderer.width, renderer.height);
-
-  // damage flash overlay
   const ship = state.ship;
   const sinceHit = state.now - ship.lastDamageAt;
   if (sinceHit < 0.4) {
@@ -1200,9 +1496,6 @@ function drawVignette(renderer, state) {
     ctx.fillRect(0, 0, renderer.width, renderer.height);
   }
 }
-
-// ---------------- minimap / map ----------------
-
 export function drawMinimap(canvas, state) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
@@ -1210,692 +1503,84 @@ export function drawMinimap(canvas, state) {
   ctx.clearRect(0, 0, W, H);
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#0a1626');
-  bg.addColorStop(1, '#060d18');
+  bg.addColorStop(1, '#050b15');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-
   const { cluster, ship } = state;
   const bounds = cluster.bounds;
-  const pad = 8;
-  const sx = (W - pad * 2) / bounds.w;
-  const sy = (H - pad * 2) / bounds.h;
-  const s = Math.min(sx, sy);
+  const pad = 12;
+  const s = Math.min((W - pad * 2) / bounds.w, (H - pad * 2) / bounds.h);
   const ox = pad + ((W - pad * 2) - bounds.w * s) / 2;
   const oy = pad + ((H - pad * 2) - bounds.h * s) / 2;
   const tx = (x) => ox + x * s;
   const ty = (y) => oy + y * s;
-
-  // grid
-  ctx.strokeStyle = 'rgba(95,230,255,0.08)';
+  ctx.strokeStyle = 'rgba(95,230,255,0.10)';
   ctx.lineWidth = 0.5;
-  for (let i = 1; i < 6; i++) {
+  for (let i = 1; i < 5; i++) {
     ctx.beginPath();
-    ctx.moveTo(ox + (bounds.w / 6) * i * s, oy);
-    ctx.lineTo(ox + (bounds.w / 6) * i * s, oy + bounds.h * s);
+    ctx.moveTo(ox + (bounds.w / 5) * i * s, oy);
+    ctx.lineTo(ox + (bounds.w / 5) * i * s, oy + bounds.h * s);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(ox, oy + (bounds.h / 6) * i * s);
-    ctx.lineTo(ox + bounds.w * s, oy + (bounds.h / 6) * i * s);
+    ctx.moveTo(ox, oy + (bounds.h / 5) * i * s);
+    ctx.lineTo(ox + bounds.w * s, oy + (bounds.h / 5) * i * s);
     ctx.stroke();
   }
-
-  // systems: faint hubs
-  for (const system of cluster.systems) {
-    ctx.fillStyle = 'rgba(120,150,180,0.18)';
-    ctx.beginPath();
-    ctx.arc(tx(system.x), ty(system.y), 2.4, 0, TAU);
-    ctx.fill();
-  }
-
-  // planets: tiny dots, bright when catalogued
-  for (const planet of cluster.planets) {
-    ctx.fillStyle = planet.scanned ? '#8df4ff' : 'rgba(150,180,205,0.7)';
-    ctx.beginPath();
-    ctx.arc(tx(planet.x), ty(planet.y), planet.scanned ? 2.6 : 1.6, 0, TAU);
-    ctx.fill();
-  }
-
-  // revealed sites
-  for (const site of cluster.sites) {
-    if (site.hidden) continue;
-    if (site.kind === 'depot') {
-      ctx.fillStyle = '#ffc266';
-      ctx.fillRect(tx(site.x) - 2, ty(site.y) - 2, 4, 4);
-    } else if (site.kind === 'wreck' || site.kind === 'signal' || site.kind === 'wormhole') {
-      ctx.fillStyle = '#c48bff';
-      ctx.beginPath();
-      ctx.moveTo(tx(site.x), ty(site.y) - 3);
-      ctx.lineTo(tx(site.x) + 3, ty(site.y));
-      ctx.lineTo(tx(site.x), ty(site.y) + 3);
-      ctx.lineTo(tx(site.x) - 3, ty(site.y));
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  // beacon
-  const bx = tx(cluster.beacon.x);
-  const by = ty(cluster.beacon.y);
-  ctx.strokeStyle = '#ffd694';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    const x = bx + Math.cos(a) * 4;
-    const y = by + Math.sin(a) * 4;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.stroke();
-
-  // ship + heading
-  const shpx = tx(ship.x);
-  const shpy = ty(ship.y);
-  ctx.fillStyle = '#eafaff';
-  ctx.beginPath();
-  ctx.arc(shpx, shpy, 2.6, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(95,230,255,0.9)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(shpx, shpy);
-  ctx.lineTo(shpx + Math.cos(ship.angle) * 9, shpy + Math.sin(ship.angle) * 9);
-  ctx.stroke();
-
-  // beacon direction arrow at minimap edge if off-view
-  const dx = cluster.beacon.x - ship.x;
-  const dy = cluster.beacon.y - ship.y;
-  const ang = Math.atan2(dy, dx);
-  const ex = shpx + Math.cos(ang) * 22;
-  const ey = shpy + Math.sin(ang) * 22;
-  if (ex > 2 && ex < W - 2 && ey > 2 && ey < H - 2) {
-    ctx.fillStyle = 'rgba(255,214,148,0.9)';
-    ctx.beginPath();
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ex - Math.cos(ang - 0.4) * 5, ey - Math.sin(ang - 0.4) * 5);
-    ctx.lineTo(ex - Math.cos(ang + 0.4) * 5, ey - Math.sin(ang + 0.4) * 5);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-/**
- * Route-decision map: while the Vela current decision is open, the map opens on the start
- * sector instead of the whole cluster, so the depot branch and the free current branch read
- * large and bright. The ordinary cluster map returns once the current has been ridden.
- */
-function drawRouteDecisionMap(renderer, state) {
-  const { ctx } = renderer;
-  const W = renderer.width;
-  const H = renderer.height;
-  const { cluster, ship } = state;
-  const cur = cluster.current;
-  const ember = cluster.emberCurrent;
-  const relay = cluster.relayK;
-  const depot = cluster.depots[0];
-  const prompt = cluster.planets.find((p) => p.mapsCurrent);
-  const gate = cluster.kestrelGate;
-
-  const bg = ctx.createRadialGradient(W * 0.48, H * 0.52, 80, W * 0.48, H * 0.52, W * 0.72);
-  bg.addColorStop(0, 'rgba(14,38,70,0.97)');
-  bg.addColorStop(1, 'rgba(3,7,15,0.99)');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  const points = [
-    { x: 1450, y: 5350 }, { x: cur.ax, y: cur.ay }, { x: cur.bx, y: cur.by },
-    ember ? { x: ember.ax, y: ember.ay } : null, ember ? { x: ember.bx, y: ember.by } : null,
-    { x: depot.x, y: depot.y }, { x: relay.x, y: relay.y }, { x: ship.x, y: ship.y },
-    prompt ? { x: prompt.x, y: prompt.y } : null,
-    gate ? { x: gate.x, y: gate.y } : null,
-  ].filter(Boolean);
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const q of points) {
-    minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
-    minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
-  }
-  const worldW = Math.max(1800, maxX - minX + 430);
-  const worldH = Math.max(900, maxY - minY + 360);
-  const padX = 64, padTop = 150, padBot = 78;
-  const s = Math.min((W - padX * 2) / worldW, (H - padTop - padBot) / worldH);
-  const ox = (W - worldW * s) / 2 - minX * s + 215 * s;
-  const oy = padTop + ((H - padTop - padBot) - worldH * s) / 2 - minY * s + 180 * s;
-  const tx = (x) => ox + x * s;
-  const ty = (y) => oy + y * s;
-
-  // grid
-  ctx.strokeStyle = 'rgba(95,230,255,0.18)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 9; i++) {
-    const gx = tx(minX - 215 + ((worldW) / 9) * i);
-    ctx.beginPath(); ctx.moveTo(gx, padTop); ctx.lineTo(gx, H - padBot); ctx.stroke();
-  }
-  for (let i = 1; i < 7; i++) {
-    const gy = ty(minY - 180 + ((worldH) / 7) * i);
-    ctx.beginPath(); ctx.moveTo(padX, gy); ctx.lineTo(W - padX, gy); ctx.stroke();
-  }
-
-  // title
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#eafaff';
-  ctx.font = '700 30px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
-  ctx.fillText('THREE WAYS OUT OF KESTREL ANCHORAGE', W / 2, 108);
-  ctx.font = '11px "SF Mono", Consolas, monospace';
-  ctx.fillStyle = 'rgba(157,192,214,0.9)';
-  ctx.fillText('DEPOT REFUELS · VELA IS FREE · EMBER TRADES HULL FOR FUEL', W / 2, 130);
-
-  // prompt planet
-  if (prompt) {
-    drawPlanetBody(ctx, tx(prompt.x), ty(prompt.y), Math.max(24, prompt.radius * s * 1.25), prompt.type, prompt.seed, renderer.time);
-    ctx.fillStyle = 'rgba(200,228,242,0.82)';
-    ctx.font = '10px "SF Mono", Consolas, monospace';
-    ctx.fillText('KESTREL ANCHORAGE I', tx(prompt.x), ty(prompt.y) + prompt.radius * s * 1.25 + 18);
-  }
-
-  // route lines from the ship
-  const shX = tx(ship.x), shY = ty(ship.y);
-  if (depot) {
-    ctx.save();
-    ctx.setLineDash([12, 9]);
-    ctx.strokeStyle = 'rgba(255,194,102,0.78)';
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(depot.x), ty(depot.y)); ctx.stroke();
-    ctx.restore();
-  }
-  if (cur) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(150,242,255,0.9)';
-    ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(cur.ax), ty(cur.ay)); ctx.stroke();
-    ctx.restore();
-  }
-  if (ember) {
-    ctx.save();
-    ctx.setLineDash([9, 7]);
-    ctx.strokeStyle = 'rgba(255,150,110,0.9)';
-    ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(tx(ember.ax), ty(ember.ay)); ctx.stroke();
-    ctx.restore();
-  }
-
-  // Vela current corridor, thick and animated
-  if (cur) {
-    const ax = tx(cur.ax), ay = ty(cur.ay), bx = tx(cur.bx), by = ty(cur.by);
-    const ang = Math.atan2(by - ay, bx - ax);
-    const nx = Math.cos(ang + Math.PI / 2), ny = Math.sin(ang + Math.PI / 2);
-    const width = Math.max(34, cur.width * s * 2.2);
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    const grad = ctx.createLinearGradient(ax, ay, bx, by);
-    grad.addColorStop(0, 'rgba(90,220,255,0.5)');
-    grad.addColorStop(0.55, 'rgba(120,200,255,0.36)');
-    grad.addColorStop(1, 'rgba(180,150,255,0.5)');
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = width;
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    ctx.setLineDash([18, 12]);
-    ctx.lineDashOffset = -(renderer.time * 110) % 30;
-    ctx.strokeStyle = 'rgba(220,252,255,0.86)';
-    ctx.lineWidth = 4;
-    for (const off of [-0.36, 0, 0.36]) {
-      ctx.beginPath();
-      ctx.moveTo(ax + nx * width * off, ay + ny * width * off);
-      ctx.lineTo(bx + nx * width * off, by + ny * width * off);
-      ctx.stroke();
-    }
-    ctx.restore();
-    // arrowhead at Relay K
-    ctx.fillStyle = '#bff7ff';
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(bx - Math.cos(ang - 0.42) * 26, by - Math.sin(ang - 0.42) * 26);
-    ctx.lineTo(bx - Math.cos(ang + 0.42) * 26, by - Math.sin(ang + 0.42) * 26);
-    ctx.closePath(); ctx.fill();
-  }
-
-  // Ember current corridor: the risky twin, warm and faster-flowing on the map.
-  if (ember) {
-    const ax = tx(ember.ax), ay = ty(ember.ay), bx = tx(ember.bx), by = ty(ember.by);
-    const ang = Math.atan2(by - ay, bx - ax);
-    const nx = Math.cos(ang + Math.PI / 2), ny = Math.sin(ang + Math.PI / 2);
-    const width = Math.max(28, ember.width * s * 2.2);
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    const grad = ctx.createLinearGradient(ax, ay, bx, by);
-    grad.addColorStop(0, 'rgba(255,140,90,0.58)');
-    grad.addColorStop(0.55, 'rgba(255,110,80,0.4)');
-    grad.addColorStop(1, 'rgba(255,190,130,0.56)');
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = width;
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    ctx.setLineDash([12, 10]);
-    ctx.lineDashOffset = -(renderer.time * 150) % 22;
-    ctx.strokeStyle = 'rgba(255,225,190,0.9)';
-    ctx.lineWidth = 3;
-    for (const off of [-0.36, 0, 0.36]) {
-      ctx.beginPath();
-      ctx.moveTo(ax + nx * width * off, ay + ny * width * off);
-      ctx.lineTo(bx + nx * width * off, by + ny * width * off);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.fillStyle = '#ffc9a6';
-    ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(bx - Math.cos(ang - 0.42) * 22, by - Math.sin(ang - 0.42) * 22);
-    ctx.lineTo(bx - Math.cos(ang + 0.42) * 22, by - Math.sin(ang + 0.42) * 22);
-    ctx.closePath(); ctx.fill();
-  }
-
-  // depot marker
-  if (depot) {
-    const dx2 = tx(depot.x), dy2 = ty(depot.y);
-    const pulse = 0.6 + 0.4 * Math.sin(renderer.time * 2.4);
-    ctx.fillStyle = 'rgba(255,194,102,0.18)';
-    ctx.beginPath(); ctx.arc(dx2, dy2, 34 + pulse * 8, 0, TAU); ctx.fill();
-    ctx.save();
-    ctx.translate(dx2, dy2); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = '#ffc266';
-    ctx.fillRect(-11, -11, 22, 22);
-    ctx.strokeStyle = '#fff0cf'; ctx.lineWidth = 2; ctx.strokeRect(-11, -11, 22, 22);
-    ctx.restore();
-    ctx.fillStyle = '#ffe4ad';
-    ctx.font = '700 17px "SF Mono", Consolas, monospace';
-    ctx.fillText(depot.name, dx2, dy2 + 40);
-    ctx.fillStyle = 'rgba(255,214,148,0.92)';
-    ctx.font = '13px "SF Mono", Consolas, monospace';
-    ctx.fillText('~12 FUEL · REFUEL', dx2, dy2 + 58);
-  }
-
-  // Relay K marker
-  if (relay) {
-    const rx = tx(relay.x), ry = ty(relay.y);
-    const pulse = 0.6 + 0.4 * Math.sin(renderer.time * 3.1);
-    const g = ctx.createRadialGradient(rx, ry - 18, 0, rx, ry - 18, 52);
-    g.addColorStop(0, `rgba(255,227,154,${0.75 * pulse})`);
-    g.addColorStop(1, 'rgba(196,139,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(rx, ry - 18, 52, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#ffe39a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(rx - 10, ry + 24); ctx.lineTo(rx - 3, ry - 26); ctx.lineTo(rx + 8, ry - 38); ctx.lineTo(rx + 13, ry - 8); ctx.lineTo(rx + 8, ry + 24);
-    ctx.stroke();
-    ctx.fillStyle = '#ffe39a';
-    ctx.font = '700 19px "SF Mono", Consolas, monospace';
-    ctx.fillText('RELAY K', rx, ry + 50);
-    ctx.fillStyle = 'rgba(255,227,154,0.9)';
-    ctx.font = '13px "SF Mono", Consolas, monospace';
-    ctx.fillText('RUIN · CURRENT ARRIVAL', rx, ry + 68);
-  }
-
-  // gate if the relay has already been surveyed
-  if (gate && !gate.hidden) {
-    const gx = tx(gate.x), gy = ty(gate.y);
-    for (let i = 0; i < 4; i++) {
-      ctx.strokeStyle = `rgba(200,140,255,${0.7 - i * 0.13})`;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(gx, gy, 12 + i * 7, renderer.time * (0.6 + i * 0.2), renderer.time * (0.6 + i * 0.2) + Math.PI * 1.4);
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(220,180,255,0.95)';
-    ctx.font = '12px "SF Mono", Consolas, monospace';
-    ctx.fillText('KESTREL GATE', gx, gy + 44);
-  }
-
-  // labels for the two branches, on dark plates so they stay legible when the sheet shrinks
-  const plate = (text, x, y, font, color) => {
-    ctx.font = font;
-    const w = ctx.measureText(text).width;
-    ctx.fillStyle = 'rgba(3,9,18,0.82)';
-    ctx.fillRect(x - w / 2 - 9, y - 15, w + 18, 24);
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y + 2);
-  };
-  if (depot) {
-    plate('DEPOT K-12 · ~12 FUEL', (shX + tx(depot.x)) / 2, (shY + ty(depot.y)) / 2 - 16,
-      '700 15px "SF Mono", Consolas, monospace', '#ffd694');
-  }
-  const midCurX = (tx(cur.ax) + tx(cur.bx)) / 2;
-  const midCurY = (ty(cur.ay) + ty(cur.by)) / 2;
-  plate('VELA CURRENT · FREE → RELAY K', midCurX, midCurY - 20,
-    '700 15px "SF Mono", Consolas, monospace', '#9ff3ff');
-  if (ember) {
-    const midEmberX = (tx(ember.ax) + tx(ember.bx)) / 2;
-    const midEmberY = (ty(ember.ay) + ty(ember.by)) / 2;
-    plate('EMBER CURRENT · HULL -20 → FUEL +18', midEmberX, midEmberY + 62,
-      '700 15px "SF Mono", Consolas, monospace', '#ffb08a');
-  }
-
-  // ship chevron
-  const pulse = 0.5 + 0.5 * Math.sin(renderer.time * 3);
-  const shg = ctx.createRadialGradient(shX, shY, 0, shX, shY, 48);
-  shg.addColorStop(0, 'rgba(95,230,255,0.55)');
-  shg.addColorStop(1, 'rgba(95,230,255,0)');
-  ctx.fillStyle = shg;
-  ctx.beginPath(); ctx.arc(shX, shY, 48, 0, TAU); ctx.fill();
-  ctx.save();
-  ctx.translate(shX, shY);
-  ctx.rotate(ship.angle);
-  ctx.scale(1.8, 1.8);
-  ctx.fillStyle = '#eafaff';
-  ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -6); ctx.lineTo(-3, 0); ctx.lineTo(-7, 6); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#5fe6ff'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.restore();
-  ctx.fillStyle = 'rgba(95,230,255,0.9)';
-  ctx.font = '10px "SF Mono", Consolas, monospace';
-  ctx.fillText('KESTREL-9', shX, shY - 34);
-
-  // fuel + hull plate, bottom-left: the branch's two currencies side by side
-  const fuel = Math.round(ship.fuel), maxFuel = Math.round(ship.maxFuel);
-  const hull = Math.round(ship.hull), maxHull = Math.round(ship.maxHull);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(9,20,36,0.9)';
-  ctx.fillRect(padX, H - 78, 330, 56);
-  ctx.strokeStyle = 'rgba(110,236,255,0.35)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(padX, H - 78, 330, 56);
-  ctx.fillStyle = 'rgba(157,192,214,0.9)';
-  ctx.font = '10px "SF Mono", Consolas, monospace';
-  ctx.fillText('FUEL', padX + 12, H - 60);
-  ctx.fillText('HULL', padX + 172, H - 60);
-  ctx.fillStyle = '#ffcf7a';
-  ctx.font = '700 18px "SF Mono", Consolas, monospace';
-  ctx.fillText(fuel + ' / ' + maxFuel, padX + 12, H - 40);
-  ctx.fillStyle = '#ff9a8a';
-  ctx.fillText(hull + ' / ' + maxHull, padX + 172, H - 40);
-  ctx.fillStyle = 'rgba(255,176,138,0.9)';
-  ctx.font = '10px "SF Mono", Consolas, monospace';
-  ctx.fillText('EMBER TRADE: HULL -20 ↔ FUEL +18', padX + 12, H - 27);
-  ctx.fillStyle = 'rgba(157,192,214,0.75)';
-  ctx.font = '10px "SF Mono", Consolas, monospace';
-  ctx.fillText('TAB / ESC TO CLOSE', W - padX - 128, H - 36);
-}
-
-/** Full-screen cluster map. Drawn onto the main canvas when the map overlay is open. */
-export function drawClusterMap(renderer, state, view) {
-  const { ctx } = renderer;
-  const W = renderer.width;
-  const H = renderer.height;
-  const { cluster, ship } = state;
-
-  if (cluster.current && cluster.current.revealed && cluster.relayK && !cluster.relayK.arrived) {
-    drawRouteDecisionMap(renderer, state);
-    return;
-  }
-
-  ctx.save();
-  const mg = ctx.createRadialGradient(W * 0.5, H * 0.5, 60, W * 0.5, H * 0.5, W * 0.7);
-  mg.addColorStop(0, 'rgba(9,20,38,0.94)');
-  mg.addColorStop(1, 'rgba(2,5,12,0.96)');
-  ctx.fillStyle = mg;
-  ctx.fillRect(0, 0, W, H);
-
-  const pad = 70;
-  const mapW = W - pad * 2;
-  const mapH = H - pad * 2 - 40;
-  const bounds = cluster.bounds;
-  const s = Math.min(mapW / bounds.w, mapH / bounds.h);
-  const ox = pad + (mapW - bounds.w * s) / 2;
-  const oy = pad + 30 + (mapH - bounds.h * s) / 2;
-  const tx = (x) => ox + x * s;
-  const ty = (y) => oy + y * s;
-
-  // nebula washes on the map
-  for (const neb of cluster.sky.nebulae) {
-    const g = ctx.createRadialGradient(tx(neb.x), ty(neb.y), 0, tx(neb.x), ty(neb.y), neb.r * s * 1.3);
-    g.addColorStop(0, hexA(neb.color, 0.18));
-    g.addColorStop(1, hexA(neb.color, 0));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(tx(neb.x), ty(neb.y), neb.r * s * 1.3, 0, TAU);
-    ctx.fill();
-  }
-
-  // grid
-  ctx.strokeStyle = 'rgba(95,230,255,0.16)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 8; i++) {
-    ctx.beginPath();
-    ctx.moveTo(ox + (bounds.w / 8) * i * s, oy);
-    ctx.lineTo(ox + (bounds.w / 8) * i * s, oy + bounds.h * s);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(ox, oy + (bounds.h / 8) * i * s);
-    ctx.lineTo(ox + bounds.w * s, oy + (bounds.h / 8) * i * s);
-    ctx.stroke();
-  }
-
-  // systems: hub markers with names, so the map reads as charted space
-  ctx.font = '9px "SF Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  for (const system of cluster.systems) {
-    const sx = tx(system.x);
-    const sy = ty(system.y);
-    ctx.strokeStyle = 'rgba(127,162,184,0.35)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 5, 0, TAU);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(159,199,219,0.6)';
-    ctx.fillText(system.name, sx, sy - 8);
-  }
-
-  // planets — type-coloured so the cluster reads as places, not dots
-  const TYPE_COLORS = {
-    rocky: '#b9a892', ocean: '#5fc6e6', gas: '#e2b06a',
-    ice: '#bfe9ff', volcanic: '#ff7a45', ringed: '#f0cf9a',
-  };
-  for (const planet of cluster.planets) {
-    const px = tx(planet.x);
-    const py = ty(planet.y);
-    const r = Math.max(3, planet.radius * s * 1.9);
-    const col = TYPE_COLORS[planet.type] || '#9fc7db';
-    if (planet.scanned) {
-      const gg = ctx.createRadialGradient(px, py, 0, px, py, r * 3.2);
-      gg.addColorStop(0, 'rgba(95,230,255,0.5)');
-      gg.addColorStop(1, 'rgba(95,230,255,0)');
-      ctx.fillStyle = gg;
-      ctx.beginPath();
-      ctx.arc(px, py, r * 3.2, 0, TAU);
-      ctx.fill();
-    }
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = planet.scanned ? '#9ff3ff' : 'rgba(0,0,0,0.4)';
-    ctx.lineWidth = planet.scanned ? 1.6 : 0.8;
-    ctx.beginPath();
-    ctx.arc(px, py, r + 1, 0, TAU);
-    ctx.stroke();
-    if (planet.scanned) {
-      ctx.fillStyle = '#bff7ff';
-      ctx.beginPath();
-      ctx.arc(px, py, r * 0.45, 0, TAU);
-      ctx.fill();
-    }
-  }
-
-  // hazards
-  for (const h of cluster.hazards) {
-    if (h.kind === 'radiation' && h.revealed) {
-      ctx.fillStyle = 'rgba(110,255,160,0.10)';
-      ctx.strokeStyle = 'rgba(110,255,160,0.35)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(tx(h.x), ty(h.y), h.radius * s, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  // sites
-  for (const site of cluster.sites) {
-    if (site.hidden) continue;
-    if (site.kind === 'depot') {
-      ctx.fillStyle = '#ffc266';
-      ctx.save();
-      ctx.translate(tx(site.x), ty(site.y));
-      ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-3, -3, 6, 6);
-      ctx.restore();
-      ctx.fillStyle = 'rgba(255,214,148,0.8)';
-      ctx.font = '8px "SF Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(site.name, tx(site.x), ty(site.y) + 16);
-    } else if (site.kind === 'wreck' || site.kind === 'signal' || site.kind === 'wormhole') {
-      ctx.fillStyle = '#c48bff';
-      ctx.beginPath();
-      ctx.moveTo(tx(site.x), ty(site.y) - 4);
-      ctx.lineTo(tx(site.x) + 4, ty(site.y));
-      ctx.lineTo(tx(site.x), ty(site.y) + 4);
-      ctx.lineTo(tx(site.x) - 4, ty(site.y));
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  // beacon
-  const bx = tx(cluster.beacon.x);
-  const by = ty(cluster.beacon.y);
-  const bg = ctx.createRadialGradient(bx, by, 0, bx, by, 40);
-  bg.addColorStop(0, 'rgba(255,225,160,0.4)');
-  bg.addColorStop(1, 'rgba(255,180,80,0)');
-  ctx.fillStyle = bg;
-  ctx.beginPath();
-  ctx.arc(bx, by, 40, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = '#ffd694';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    const x = bx + Math.cos(a) * 9;
-    const y = by + Math.sin(a) * 9;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,214,148,0.9)';
-  ctx.font = '10px "SF Mono", Consolas, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText('CORE BEACON', bx, by + 28);
-
-  // planned routes: show the current branch and the depot branch as two options with fuel cost.
-  const shX = tx(ship.x);
-  const shY = ty(ship.y);
-
-  let nearestDepot = null;
-  let ndd = Infinity;
-  for (const d of cluster.depots) {
-    const dd = Math.hypot(d.x - ship.x, d.y - ship.y);
-    if (dd < ndd) { ndd = dd; nearestDepot = d; }
-  }
-  const fuelPerDist = 3 / 118; // thrust burn per second / thrust accel -> fuel per px of ideal burn
-  const legFuel = (tx0, ty0) => Math.max(1, Math.round(Math.hypot(tx0 - ship.x, ty0 - ship.y) * fuelPerDist * 1.15));
-
-  // depot branch (amber, dashed): refuel, costs fuel to reach
-  if (nearestDepot) {
-    ctx.setLineDash([7, 7]);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = 'rgba(255,194,102,0.55)';
-    ctx.beginPath();
-    ctx.moveTo(shX, shY);
-    ctx.lineTo(tx(nearestDepot.x), ty(nearestDepot.y));
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const midX = (shX + tx(nearestDepot.x)) / 2;
-    const midY = (shY + ty(nearestDepot.y)) / 2;
-    ctx.fillStyle = 'rgba(255,214,148,0.95)';
-    ctx.font = '9px "SF Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('DEPOT · ~' + legFuel(nearestDepot.x, nearestDepot.y) + ' FUEL', midX, midY - 6);
-  }
-
-  // current branch (cyan arrow): free impulse past the depot to Relay K
-  const cur = cluster.current;
-  if (cur && cur.revealed) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(140,240,255,0.8)';
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([10, 8]);
-    ctx.beginPath();
-    ctx.moveTo(tx(cur.ax), ty(cur.ay));
-    ctx.lineTo(tx(cur.bx), ty(cur.by));
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // arrowhead at the far mouth
-    const ang = Math.atan2(ty(cur.by) - ty(cur.ay), tx(cur.bx) - tx(cur.ax));
-    const ex = tx(cur.bx);
-    const ey = ty(cur.by);
-    ctx.fillStyle = '#9ff3ff';
-    ctx.beginPath();
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ex - Math.cos(ang - 0.42) * 14, ey - Math.sin(ang - 0.42) * 14);
-    ctx.lineTo(ex - Math.cos(ang + 0.42) * 14, ey - Math.sin(ang + 0.42) * 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(160,244,255,0.95)';
-    ctx.font = '9px "SF Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    const cx0 = (tx(cur.ax) + tx(cur.bx)) / 2;
-    const cy0 = (ty(cur.ay) + ty(cur.by)) / 2;
-    ctx.fillText('VELA CURRENT · FREE → RELAY K', cx0, cy0 + 16);
-    ctx.restore();
-  }
-
-  // route to highlighted system if any
-  if (view && view.routeTo) {
-    ctx.strokeStyle = 'rgba(95,230,255,0.45)';
-    ctx.setLineDash([6, 6]);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(shX, shY);
-    ctx.lineTo(tx(view.routeTo.x), ty(view.routeTo.y));
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // ship
-  const pulse = 0.5 + 0.5 * Math.sin(renderer.time * 3);
-  const shg = ctx.createRadialGradient(shX, shY, 0, shX, shY, 34);
-  shg.addColorStop(0, 'rgba(95,230,255,0.5)');
-  shg.addColorStop(1, 'rgba(95,230,255,0)');
-  ctx.fillStyle = shg;
-  ctx.beginPath();
-  ctx.arc(shX, shY, 34, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = `rgba(95,230,255,${0.5 + pulse * 0.4})`;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(shX, shY, 12 + pulse * 5, 0, TAU);
-  ctx.stroke();
-  // hull chevron pointing along heading
-  ctx.save();
-  ctx.translate(shX, shY);
-  ctx.rotate(ship.angle);
-  ctx.fillStyle = '#eafaff';
-  ctx.beginPath();
-  ctx.moveTo(11, 0);
-  ctx.lineTo(-7, -6);
-  ctx.lineTo(-3, 0);
-  ctx.lineTo(-7, 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#5fe6ff';
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = state.mission.vela ? 'rgba(255,205,120,0.65)' : 'rgba(255,205,120,0.18)';
   ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(tx(cluster.kestrel.x), ty(cluster.kestrel.y));
+  ctx.lineTo(tx(cluster.depot.x), ty(cluster.depot.y));
+  ctx.lineTo(tx(cluster.relayK.x), ty(cluster.relayK.y));
   ctx.stroke();
-  ctx.restore();
-
-  ctx.restore();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = cluster.current.revealed ? 'rgba(169,154,255,0.9)' : 'rgba(169,154,255,0.2)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(tx(cluster.current.ax), ty(cluster.current.ay));
+  ctx.lineTo(tx(cluster.current.bx), ty(cluster.current.by));
+  ctx.stroke();
+  for (const site of [cluster.kestrel, cluster.depot, cluster.relayK, cluster.reef, cluster.iceWell, cluster.wreck, cluster.beacon]) {
+    if (!site) continue;
+    if (site.hidden) continue;
+    const x = tx(site.x);
+    const y = ty(site.y);
+    if (site.kind === 'planet') {
+      ctx.fillStyle = site.id === 'kestrel' ? '#f0cf9a' : '#d98452';
+      ctx.beginPath();
+      ctx.arc(x, y, site.radius * s * 2.2 + 1.6, 0, TAU);
+      ctx.fill();
+    } else if (site.kind === 'depot') {
+      ctx.fillStyle = '#ffc266';
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4); ctx.fillRect(-2.5, -2.5, 5, 5); ctx.restore();
+    } else if (site.kind === 'relay') {
+      ctx.strokeStyle = '#ffe39a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x, y, 3.4, 0, TAU); ctx.stroke();
+    } else if (site.kind === 'cache') {
+      ctx.fillStyle = '#9ff3ff';
+      ctx.beginPath(); ctx.arc(x, y, 2.2, 0, TAU); ctx.fill();
+    } else if (site.kind === 'wreck') {
+      ctx.fillStyle = '#c48bff';
+      ctx.beginPath(); ctx.arc(x, y, 2.2, 0, TAU); ctx.fill();
+    } else if (site.kind === 'beacon') {
+      ctx.strokeStyle = site.online ? '#ffffff' : '#ffd694';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.stroke();
+    }
+  }
+  const shx = tx(ship.x);
+  const shy = ty(ship.y);
+  ctx.fillStyle = '#eafaff';
+  ctx.beginPath(); ctx.arc(shx, shy, 2.8, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(95,230,255,0.95)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(shx, shy);
+  ctx.lineTo(shx + Math.cos(ship.angle) * 11, shy + Math.sin(ship.angle) * 11);
+  ctx.stroke();
 }
-
-// ---------------- helpers ----------------
-
 function hexA(hex, a) {
   const v = hex.replace('#', '');
   const r = parseInt(v.substring(0, 2), 16);
@@ -1903,7 +1588,6 @@ function hexA(hex, a) {
   const b = parseInt(v.substring(4, 6), 16);
   return `rgba(${r},${g},${b},${a})`;
 }
-
 function lighten(hex, amt) {
   const v = hex.replace('#', '');
   let r = parseInt(v.substring(0, 2), 16);

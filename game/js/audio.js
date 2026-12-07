@@ -1,12 +1,8 @@
-// WebAudio synth: thrust hum, scan ping, discovery chime, damage thud, UI clicks.
-// No assets; every sound is generated from oscillators and noise. Starts on first user gesture.
-
 const NOTES = {
   chime: [523.25, 659.25, 783.99, 1046.5],
   ping: 880,
   ok: 660,
 };
-
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -16,7 +12,6 @@ export function createAudio() {
   let thrustOsc2 = null;
   let noiseSource = null;
   let started = false;
-
   function ensure() {
     if (ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -28,11 +23,9 @@ export function createAudio() {
     started = true;
     return true;
   }
-
   function resumeIfNeeded() {
     if (ctx && ctx.state === 'suspended') ctx.resume();
   }
-
   function startThrust() {
     if (!ensure()) return;
     if (thrustOsc) return;
@@ -40,7 +33,6 @@ export function createAudio() {
     thrustGain = ctx.createGain();
     thrustGain.gain.value = 0;
     thrustGain.connect(master);
-
     thrustOsc = ctx.createOscillator();
     thrustOsc.type = 'sawtooth';
     thrustOsc.frequency.value = 58;
@@ -50,14 +42,11 @@ export function createAudio() {
     thrustOsc.connect(lp);
     lp.connect(thrustGain);
     thrustOsc.start(now);
-
     thrustOsc2 = ctx.createOscillator();
     thrustOsc2.type = 'triangle';
     thrustOsc2.frequency.value = 87;
     thrustOsc2.connect(thrustGain);
     thrustOsc2.start(now);
-
-    // filtered noise for the rumble
     const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
@@ -76,7 +65,6 @@ export function createAudio() {
     noiseSource.start(now);
     thrustGain.gain.linearRampToValueAtTime(0.24, now + 0.2);
   }
-
   function setThrust(active, intensity) {
     if (!ensure()) return;
     resumeIfNeeded();
@@ -87,7 +75,6 @@ export function createAudio() {
       thrustGain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.14);
     }
   }
-
   function blip(freq, dur, type, gain, attack) {
     if (!ensure()) return;
     resumeIfNeeded();
@@ -105,12 +92,10 @@ export function createAudio() {
     osc.start(now);
     osc.stop(now + dur + 0.02);
   }
-
   function scanPing() {
     blip(NOTES.ping, 0.35, 'sine', 0.16, 0.005);
     blip(NOTES.ping * 1.5, 0.28, 'sine', 0.08, 0.005);
   }
-
   function discoveryChime() {
     if (!ensure()) return;
     resumeIfNeeded();
@@ -131,7 +116,6 @@ export function createAudio() {
       osc.stop(t + 0.64);
     });
   }
-
   function damageThud() {
     if (!ensure()) return;
     resumeIfNeeded();
@@ -148,11 +132,9 @@ export function createAudio() {
     osc.start(now);
     osc.stop(now + 0.32);
   }
-
   function uiClick() {
     blip(NOTES.ok, 0.08, 'sine', 0.12, 0.003);
   }
-
   function warp() {
     if (!ensure()) return;
     resumeIfNeeded();
@@ -170,17 +152,14 @@ export function createAudio() {
     osc.start(now);
     osc.stop(now + 0.62);
   }
-
   function setMuted(m) {
     muted = m;
     if (master && ctx) master.gain.setTargetAtTime(m ? 0 : 0.5, ctx.currentTime, 0.05);
   }
-
   function unlock() {
     if (!ensure()) return;
     resumeIfNeeded();
   }
-
   return {
     setThrust,
     scanPing,
